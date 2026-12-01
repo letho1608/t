@@ -158,6 +158,13 @@ with aot.compile_module(kernel_src, "tests/_tmp_v70_aot") as mod:
     res_aot = mod.call_i64("fast_collatz", "l", [10000])
     assert res_aot == fast_collatz_ref(10000), "AOT compiled native kernel matches T reference byte-for-byte"
 
+# v7.3: // và % trong mã AOT theo ngữ nghĩa floor của T (không phải phép cắt của C)
+floor_src = "fn fd(a: int, b: int) -> int:\n    return a // b * 1000 + a % b\n\nfn ff(x: float, y: float) -> float:\n    let q = x // y\n    return q * 1000.0 + x % y\n"
+with aot.compile_module(floor_src, "tests/_tmp_v73_aot") as fm:
+    for p in [[7, 2], [-7, 2], [7, -2], [-7, -2], [9, 3]]:
+        assert fm.call_i64("fd", "ll", p) == p[0] // p[1] * 1000 + p[0] % p[1], "AOT // and % use floor semantics"
+    assert fm.call_f64("ff", "dd", [-7.5, 2.0]) == -7.5 // 2.0 * 1000.0 + -7.5 % 2.0, "AOT float // and %"
+
 print("--- 6. U2 (v7.1): Unboxed VecI64 / VecF64, Fused Iterator & O(N) LSD Radix Sort ---")
 with vec.i64_range(1000) as vi:
     assert vi.len() == 1000 and vi[500] == 500, "VecI64 range initialization and indexing"

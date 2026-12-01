@@ -32,6 +32,40 @@ fn map_type_c(ty):
         return "double"
     return "long long"
 
+# suy kiểu tối thiểu: biểu thức có phải số thực không (env: tên -> "f" | "i")
+fn aot_is_float(e, env):
+    if e == nil or type(e) != "list" or e.len == 0:
+        return false
+    tag = e[0]
+    if tag == "num":
+        s = e[1]
+        if s.startswith("0x") or s.startswith("0X") or s.startswith("0b") or s.startswith("0o"):
+            return false
+        return "." in s or "e" in s or "E" in s
+    if tag == "var":
+        return env.get(e[1], "i") == "f"
+    if tag == "un":
+        return e[1] != "not" and e[1] != "~" and aot_is_float(e[2], env)
+    if tag == "bin":
+        op = e[1]
+        if op == "+" or op == "-" or op == "*" or op == "/" or op == "%" or op == "**":
+            return aot_is_float(e[2], env) or aot_is_float(e[3], env)
+        return false
+    if tag == "cond":
+        return aot_is_float(e[2], env) or aot_is_float(e[3], env)
+    if tag == "bltin" or tag == "call":
+        mut nm = ""
+        if tag == "bltin":
+            nm = e[1]
+        elif e[1][0] == "var":
+            nm = e[1][1]
+        if nm == "float" or nm == "sqrt" or nm == "exp" or nm == "log" or nm == "sin" or nm == "cos" or nm == "tanh":
+            return true
+        if nm == "__floordiv":
+            return aot_is_float(e[2][0], env) or aot_is_float(e[2][1], env)
+        return false
+    return false
+
 fn emit_expr_rust(e, env):
     if e == nil or type(e) != "list" or e.len == 0:
         return "0"
@@ -66,6 +100,11 @@ fn emit_expr_rust(e, env):
             return "(if (" + l + " != 0) || (" + r + " != 0) { 1 } else { 0 })"
         if op == "==" or op == "!=" or op == "<" or op == ">" or op == "<=" or op == ">=":
             return "(" + l + " " + op + " " + r + ")"
+        if op == "%":
+            # % kiểu floor như T (dấu theo số chia), không phải % cắt của Rust
+            if aot_is_float(e, env):
+                return "t_mod_f(" + l + ", " + r + ")"
+            return "t_mod_i(" + l + ", " + r + ")"
         return "(" + l + " " + op + " " + r + ")"
     if tag == "cond":
         c = emit_expr_rust(e[1], env)
@@ -88,6 +127,10 @@ fn emit_expr_rust(e, env):
             return "(" + as_str[0] + " as f64)"
         if fn_nm == "abs":
             return "(" + as_str[0] + ").abs()"
+        if fn_nm == "__floordiv":
+            if aot_is_float(e, env):
+                return "(" + as_str[0] + " / " + as_str[1] + ").floor()"
+            return "t_floordiv_i(" + as_str[0] + ", " + as_str[1] + ")"
         return fn_nm + "(" + ", ".join(as_str) + ")"
     return "0"
 
@@ -111,6 +154,7 @@ fn emit_stmts_rust(stmts, indent, env):
         if tag == "decl":
             nm = s[2]
             val = emit_expr_rust(s[3], env)
+            env[nm] = "f" if aot_is_float(s[3], env) else "i"
             out = out + pad + "let mut " + nm + " = " + val + ";\n"
         elif tag == "assign":
             if s[1][0] == "var":
@@ -197,6 +241,11 @@ fn emit_expr_c(e, env):
             return "((" + l + ") && (" + r + "))"
         if op == "or":
             return "((" + l + ") || (" + r + "))"
+        if op == "%":
+            # % kiểu floor như T (dấu theo số chia), không phải % cắt của C
+            if aot_is_float(e, env):
+                return "t_mod_f(" + l + ", " + r + ")"
+            return "t_mod_i(" + l + ", " + r + ")"
         return "(" + l + " " + op + " " + r + ")"
     if tag == "cond":
         c = emit_expr_c(e[1], env)
@@ -217,6 +266,10 @@ fn emit_expr_c(e, env):
             return "((long long)(" + as_str[0] + "))"
         if fn_nm == "float":
             return "((double)(" + as_str[0] + "))"
+        if fn_nm == "__floordiv":
+            if aot_is_float(e, env):
+                return "floor((double)(" + as_str[0] + ") / (double)(" + as_str[1] + "))"
+            return "t_floordiv_i(" + as_str[0] + ", " + as_str[1] + ")"
         return fn_nm + "(" + ", ".join(as_str) + ")"
     return "0"
 
@@ -232,7 +285,8 @@ fn emit_stmts_c(stmts, indent, env):
         if tag == "decl":
             nm = s[2]
             val = emit_expr_c(s[3], env)
-            is_flt = ("." in val)
+            is_flt = aot_is_float(s[3], env)
+            env[nm] = "f" if is_flt else "i"
             cty = "double" if is_flt else "long long"
             out = out + pad + cty + " " + nm + " = " + val + ";\n"
         elif tag == "assign":
@@ -287,13 +341,24 @@ fn emit_stmts_c(stmts, indent, env):
             out = out + pad + emit_expr_c(s[1], env) + ";\n"
     return out
 
+# env ban đầu của hàm: tham số chú thích float là "f"
+fn param_env(params, anns, fn_nm):
+    mut env = {}
+    for p in params:
+        env[p] = "i"
+    if anns["fns"].has(fn_nm):
+        for pa in anns["fns"][fn_nm]["params"]:
+            if map_type_c(pa[1]) == "double":
+                env[pa[0]] = "f"
+    return env
+
 fn transpile_to_rust(src: str) -> str:
     host.reset_type_anns()
     toks = host.scan(src)
     st = [toks, 0]
     prog = host.parse_prog(st)
     anns = host.get_type_anns()
-    mut out = "#![allow(unused_parens, unused_mut, non_snake_case)]\n\n"
+    mut out = "#![allow(unused_parens, unused_mut, non_snake_case, dead_code)]\n\n" + "#[inline] fn t_floordiv_i(a: i64, b: i64) -> i64 { let q = a / b; if a % b != 0 && ((a < 0) != (b < 0)) { q - 1 } else { q } }\n#[inline] fn t_mod_i(a: i64, b: i64) -> i64 { let r = a % b; if r != 0 && ((r < 0) != (b < 0)) { r + b } else { r } }\n#[inline] fn t_mod_f(a: f64, b: f64) -> f64 { let r = a % b; if r != 0.0 && ((r < 0.0) != (b < 0.0)) { r + b } else { r } }\n\n"
     for s in prog[1]:
         if type(s) == "list" and s.len > 0 and s[0] == "fn":
             fn_nm = s[1]
@@ -315,7 +380,7 @@ fn transpile_to_rust(src: str) -> str:
                 for p in params:
                     p_strs.append("mut " + p + ": i64")
             out = out + "#[no_mangle]\npub extern \"C\" fn " + fn_nm + "(" + ", ".join(p_strs) + ") -> " + ret_r + " {\n"
-            out = out + emit_stmts_rust(body, 1, {})
+            out = out + emit_stmts_rust(body, 1, param_env(params, anns, fn_nm))
             out = out + "}\n\n"
     return out
 
@@ -325,7 +390,7 @@ fn transpile_to_c(src: str) -> str:
     st = [toks, 0]
     prog = host.parse_prog(st)
     anns = host.get_type_anns()
-    mut out = "#include <stdint.h>\n#include <math.h>\n#ifdef _WIN32\n#define T_EXPORT __declspec(dllexport)\n#else\n#define T_EXPORT\n#endif\n\n"
+    mut out = "#include <stdint.h>\n#include <math.h>\n#ifdef _WIN32\n#define T_EXPORT __declspec(dllexport)\n#else\n#define T_EXPORT\n#endif\n\n" + "static inline long long t_floordiv_i(long long a, long long b) { long long q = a / b; if (a % b != 0 && ((a < 0) != (b < 0))) q--; return q; }\nstatic inline long long t_mod_i(long long a, long long b) { long long r = a % b; if (r != 0 && ((r < 0) != (b < 0))) r += b; return r; }\nstatic inline double t_mod_f(double a, double b) { double r = fmod(a, b); if (r != 0 && ((r < 0) != (b < 0))) r += b; return r; }\n\n"
     for s in prog[1]:
         if type(s) == "list" and s.len > 0 and s[0] == "fn":
             fn_nm = s[1]
@@ -347,7 +412,7 @@ fn transpile_to_c(src: str) -> str:
                 for p in params:
                     p_strs.append("long long " + p)
             out = out + "T_EXPORT " + ret_c + " " + fn_nm + "(" + (", ".join(p_strs) if p_strs.len > 0 else "void") + ") {\n"
-            out = out + emit_stmts_c(body, 1, {})
+            out = out + emit_stmts_c(body, 1, param_env(params, anns, fn_nm))
             out = out + "}\n\n"
     return out
 

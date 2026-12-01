@@ -1137,6 +1137,7 @@ static TVal mk_bound(TNativeFn fn, const char *name, TVal obj) {
 #define NARG(n) do { if (argc != (n)) die(vm, "arity"); } while (0)
 #define NMIN(a) do { if (argc < (a)) die(vm, "arity"); } while (0)
 #define NMAX(a) do { if (argc > (a)) die(vm, "arity"); } while (0)
+static int is_ws(char c) { return c == ' ' || c == '\t' || c == '\n' || c == '\r'; }
 
 static void n_range(TVM *vm, TVal *a, int argc, TVal *r) {
     int64_t lo = 0, hi = 0;
@@ -1146,6 +1147,17 @@ static void n_range(TVM *vm, TVal *a, int argc, TVal *r) {
     } else if (argc == 2) {
         if (a[0].t != T_INT || a[1].t != T_INT) die(vm, "range() int");
         lo = a[0].u.i; hi = a[1].u.i;
+    } else if (argc == 3) {
+        /* range(lo, hi, step) — bước âm/dương như Python */
+        if (a[0].t != T_INT || a[1].t != T_INT || a[2].t != T_INT) die(vm, "range() int");
+        int64_t step = a[2].u.i;
+        if (step == 0) die(vm, "range() step 0");
+        lo = a[0].u.i; hi = a[1].u.i;
+        TList *l = list_new(4);
+        if (step > 0) for (int64_t i = lo; i < hi; i += step) { list_push(l, mk_int(i)); if (hi - i <= step) break; }
+        else for (int64_t i = lo; i > hi; i += step) { list_push(l, mk_int(i)); if (i - hi <= -step) break; }
+        r->t = T_LIST; r->u.list = l;
+        return;
     } else die(vm, "arity");
     TList *l = list_new(hi > lo ? (size_t)(hi - lo) : 0);
     for (int64_t i = lo; i < hi; i++) list_push(l, mk_int(i));
@@ -1180,7 +1192,35 @@ static void n_str(TVM *vm, TVal *a, int argc, TVal *r) {
     NARG(1); (void)vm; *r = fmt_str(&a[0]);
 }
 static void n_int(TVM *vm, TVal *a, int argc, TVal *r) {
-    NARG(1);
+    NMIN(1); NMAX(2);
+    if (argc == 2) {
+        /* int(s, base): base 2..36 (0 = tự nhận tiền tố 0x/0o/0b), bỏ khoảng trắng hai đầu, cho phép "_" */
+        if (a[0].t != T_STR || a[1].t != T_INT) die(vm, "int(str, base)");
+        int64_t base = a[1].u.i;
+        const char *p = a[0].u.str.s, *e = p + a[0].u.str.n;
+        int neg = 0, nd = 0;
+        uint64_t acc = 0;
+        if (base != 0 && (base < 2 || base > 36)) die(vm, "int() base");
+        while (p < e && is_ws(*p)) p++;
+        while (e > p && is_ws(e[-1])) e--;
+        if (p < e && (*p == '+' || *p == '-')) neg = *p++ == '-';
+        if (e - p >= 2 && p[0] == '0') {
+            char c1 = (char)(p[1] | 32);
+            int pb = c1 == 'x' ? 16 : c1 == 'o' ? 8 : c1 == 'b' ? 2 : 0;
+            if (pb && (base == 0 || base == pb)) { base = pb; p += 2; }
+        }
+        if (base == 0) base = 10;
+        for (; p < e; p++) {
+            int d = *p >= '0' && *p <= '9' ? *p - '0' : (*p | 32) >= 'a' && (*p | 32) <= 'z' ? (*p | 32) - 'a' + 10 : -1;
+            if (*p == '_' && nd) continue;
+            if (d < 0 || d >= base) die(vm, "invalid int");
+            acc = acc * (uint64_t)base + (uint64_t)d;
+            nd++;
+        }
+        if (!nd) die(vm, "invalid int");
+        *r = mk_int(neg ? (int64_t)(0 - acc) : (int64_t)acc);
+        return;
+    }
     if (a[0].t == T_INT) *r = mk_int(a[0].u.i);
     else if (a[0].t == T_FLOAT) *r = mk_int((int64_t)a[0].u.f);
     else if (a[0].t == T_BOOL) *r = mk_int(a[0].u.b);
@@ -1484,15 +1524,58 @@ static double round_half_away(double x) {
     return x < 0 ? -(double)(int64_t)(-x + 0.5) : (double)(int64_t)(x + 0.5);
 }
 static void n_round(TVM *vm, TVal *a, int argc, TVal *r) {
-    NARG(1);
+    NMIN(1); NMAX(2);
     int ok = 1;
     double x = to_num(&a[0], &ok);
     if (!ok) die(vm, "round() number");
+    if (argc == 2) {
+        /* round(x, n): n chữ số thập phân (n âm làm tròn hàng chục...), nửa ra xa 0 như round(x) */
+        if (a[1].t != T_INT) die(vm, "round(x, n) int");
+        int64_t nd = a[1].u.i;
+        if (a[0].t == T_INT && nd >= 0) { *r = mk_int(a[0].u.i); return; }
+        double sc = pow(10.0, (double)(nd < -308 ? -308 : nd > 308 ? 308 : nd));
+        double y = x * sc;
+        double q = fabs(y) < 9.2e18 ? round_half_away(y) / sc : x;
+        *r = a[0].t == T_FLOAT ? mk_float(q) : mk_int((int64_t)q);
+        return;
+    }
     if (a[0].t == T_FLOAT) *r = mk_float(round_half_away(x));
     else *r = mk_int((int64_t)round_half_away(x));
 }
 static void minmax(TVM *vm, TVal *a, int argc, TVal *r, int want_max) {
     TVal best;
+    if (argc == 2 && (a[1].t == T_FN || a[1].t == T_NATIVE) && seq_len(&a[0]) > 0) {
+        /* min(xs, key) / max(xs, key): so theo key(x), trả phần tử đầu tiên đạt cực trị */
+        size_t n = seq_len(&a[0]);
+        TVal bk = mk_nil();
+        best = mk_nil();
+        for (size_t i = 0; i < n; i++) {
+            TVal x, k;
+            seq_get(&a[0], i, &x);
+            if (a[0].t == T_LIST) tval_retain(&x);
+            TVal xa = x; tval_retain(&xa);
+            if (!tvm_call_value(vm, a[1], &xa, 1, &k)) { tval_free(&x); tval_free(&best); tval_free(&bk); die(vm, want_max ? "max() key" : "min() key"); }
+            int c = i ? val_cmp(&k, &bk) : 0;
+            if (c == 2) { tval_free(&x); tval_free(&k); tval_free(&best); tval_free(&bk); die(vm, want_max ? "max()" : "min()"); }
+            if (!i || (want_max ? c > 0 : c < 0)) { tval_free(&best); tval_free(&bk); best = x; bk = k; }
+            else { tval_free(&x); tval_free(&k); }
+        }
+        tval_free(&bk);
+        *r = best;
+        return;
+    }
+    if (argc > 2) {
+        /* min(a, b, c, ...) */
+        best = a[0];
+        for (int i = 1; i < argc; i++) {
+            int c = val_cmp(&a[i], &best);
+            if (c == 2) die(vm, want_max ? "max()" : "min()");
+            if (want_max ? c > 0 : c < 0) best = a[i];
+        }
+        tval_retain(&best);
+        *r = best;
+        return;
+    }
     if (argc == 2) {
         int c = val_cmp(&a[0], &a[1]);
         if (c == 2) die(vm, want_max ? "max()" : "min()");
@@ -1541,8 +1624,8 @@ static void n_sum(TVM *vm, TVal *a, int argc, TVal *r) {
 }
 static void anyall(TVM *vm, TVal *a, int argc, TVal *r, int mode) {
     NARG(1);
-    size_t n = seq_len(&a[0]);
-    if (!n) die(vm, mode ? "all() list" : "any() list");
+    if (a[0].t != T_LIST && a[0].t != T_STR && a[0].t != T_TENSOR) die(vm, mode ? "all() list" : "any() list");
+    size_t n = seq_len(&a[0]);       /* rỗng: any -> false, all -> true (như Python) */
     int res = mode;                 /* any: 0, all: 1 */
     for (size_t i = 0; i < n; i++) {
         TVal e;
@@ -1782,11 +1865,16 @@ static void m_str_strip(TVM *vm, TVal *a, int argc, TVal *r) {
 static void m_str_split(TVM *vm, TVal *a, int argc, TVal *r) {
     const char *sep = " ";
     size_t seplen = 1;
-    if (argc > 2) die(vm, "arity");
+    int64_t maxs = -1;                      /* split(sep, maxsplit): tối đa maxsplit lần tách */
+    if (argc > 3) die(vm, "arity");
     if (a[0].t != T_STR) die(vm, "split()");
-    if (argc == 2) {
+    if (argc >= 2) {
         if (a[1].t != T_STR) die(vm, "split(sep)");
         sep = a[1].u.str.s; seplen = a[1].u.str.n;
+    }
+    if (argc == 3) {
+        if (a[2].t != T_INT) die(vm, "split(sep, maxsplit) int");
+        maxs = a[2].u.i;
     }
     TList *l = list_new(4);
     const char *s = a[0].u.str.s;
@@ -1795,8 +1883,9 @@ static void m_str_split(TVM *vm, TVal *a, int argc, TVal *r) {
         for (i = 0; i < n; i++) list_push(l, mk_str_n(s + i, 1));
     } else {
         size_t start = 0;
-        for (i = 0; i + seplen <= n; ) {
+        for (i = 0; i + seplen <= n && maxs != 0; ) {
             if (memcmp(s + i, sep, seplen) == 0) {
+                if (maxs > 0) maxs--;
                 list_push(l, mk_str_n(s + start, i - start));
                 i += seplen; start = i;
             } else i++;
@@ -2311,7 +2400,6 @@ static void m_str_endswith(TVM *vm, TVal *a, int argc, TVal *r) {
     *r = mk_bool(m <= n && memcmp(a[0].u.str.s + n - m, a[1].u.str.s, m) == 0);
 }
 /* ---------- method mở rộng v7.2: str / list / dict ---------- */
-static int is_ws(char c) { return c == ' ' || c == '\t' || c == '\n' || c == '\r'; }
 static void m_str_lstrip(TVM *vm, TVal *a, int argc, TVal *r) {
     NARG(1);
     size_t i = 0, n = a[0].u.str.n;
@@ -2440,6 +2528,111 @@ static void m_dict_copy(TVM *vm, TVal *a, int argc, TVal *r) {
     }
     r->t = T_DICT; r->u.dict = d;
 }
+/* ---------- method mở rộng v7.3: căn lề / hoa thường / tách dòng ---------- */
+/* mode 0 ljust, 1 rjust, 2 center, 3 zfill — chuỗi đủ dài trả nguyên */
+static void str_pad(TVM *vm, TVal *a, int argc, TVal *r, int mode) {
+    char fill = mode == 3 ? '0' : ' ';
+    if (mode == 3) NARG(2); else { NMIN(2); NMAX(3); }
+    if (a[1].t != T_INT) die(vm, "width int");
+    if (argc == 3) {
+        if (a[2].t != T_STR || a[2].u.str.n != 1) die(vm, "fill char");
+        fill = a[2].u.str.s[0];
+    }
+    const char *src = a[0].u.str.s;
+    size_t n = a[0].u.str.n;
+    int64_t w = a[1].u.i;
+    if (w <= (int64_t)n) { *r = a[0]; tval_retain(r); return; }
+    if (w > (1 << 30)) die(vm, "width too large");
+    size_t pad = (size_t)w - n, lp;
+    if (mode == 0) lp = 0;
+    else if (mode == 2) lp = pad / 2 + (pad & (size_t)w & 1);   /* khớp str.center của Python */
+    else lp = pad;
+    TVal v = mk_str_uninit((size_t)w);
+    char *o = v.u.str.s;
+    if (mode == 3 && n && (src[0] == '-' || src[0] == '+')) {      /* zfill giữ dấu ở đầu */
+        o[0] = src[0];
+        memset(o + 1, '0', pad);
+        memcpy(o + 1 + pad, src + 1, n - 1);
+    } else {
+        memset(o, fill, lp);
+        memcpy(o + lp, src, n);
+        memset(o + lp + n, fill, pad - lp);
+    }
+    *r = v;
+}
+static void m_str_ljust(TVM *vm, TVal *a, int argc, TVal *r) { str_pad(vm, a, argc, r, 0); }
+static void m_str_rjust(TVM *vm, TVal *a, int argc, TVal *r) { str_pad(vm, a, argc, r, 1); }
+static void m_str_center(TVM *vm, TVal *a, int argc, TVal *r) { str_pad(vm, a, argc, r, 2); }
+static void m_str_zfill(TVM *vm, TVal *a, int argc, TVal *r) { str_pad(vm, a, argc, r, 3); }
+/* title: hoa đầu mỗi cụm chữ cái; capitalize: hoa ký tự đầu, thường phần còn lại (ASCII) */
+static void str_case(TVM *vm, TVal *a, int argc, TVal *r, int title) {
+    NARG(1);
+    TVal v = mk_str_uninit(a[0].u.str.n);
+    int prev = 0;
+    for (size_t i = 0; i < a[0].u.str.n; i++) {
+        char c = a[0].u.str.s[i];
+        int al = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
+        int up = title ? (al && !prev) : i == 0;
+        if (up && c >= 'a' && c <= 'z') c = (char)(c - 32);
+        else if (!up && c >= 'A' && c <= 'Z') c = (char)(c + 32);
+        v.u.str.s[i] = c;
+        prev = al;
+    }
+    *r = v;
+}
+static void m_str_title(TVM *vm, TVal *a, int argc, TVal *r) { str_case(vm, a, argc, r, 1); }
+static void m_str_capitalize(TVM *vm, TVal *a, int argc, TVal *r) { str_case(vm, a, argc, r, 0); }
+/* tách theo \n, \r\n, \r — không sinh phần tử rỗng cuối */
+static void m_str_splitlines(TVM *vm, TVal *a, int argc, TVal *r) {
+    NARG(1);
+    const char *s = a[0].u.str.s;
+    size_t n = a[0].u.str.n, start = 0, i = 0;
+    TList *l = list_new(4);
+    while (i < n) {
+        if (s[i] == '\n' || s[i] == '\r') {
+            list_push(l, mk_str_n(s + start, i - start));
+            if (s[i] == '\r' && i + 1 < n && s[i + 1] == '\n') i++;
+            start = ++i;
+        } else i++;
+    }
+    if (start < n) list_push(l, mk_str_n(s + start, n - start));
+    r->t = T_LIST; r->u.list = l;
+}
+static void m_str_index(TVM *vm, TVal *a, int argc, TVal *r) {
+    NARG(2);
+    if (a[1].t != T_STR) die(vm, "index() str");
+    int i = str_find(&a[0], &a[1]);
+    if (i < 0) die(vm, "substring not found");
+    *r = mk_int(i);
+}
+/* partition(sep) -> [trước, sep, sau]; không thấy -> [s, "", ""] */
+static void m_str_partition(TVM *vm, TVal *a, int argc, TVal *r) {
+    NARG(2);
+    if (a[1].t != T_STR || a[1].u.str.n == 0) die(vm, "partition() sep");
+    int i = str_find(&a[0], &a[1]);
+    TList *l = list_new(3);
+    if (i < 0) {
+        TVal s0 = a[0]; tval_retain(&s0);
+        list_push(l, s0); list_push(l, mk_str_n("", 0)); list_push(l, mk_str_n("", 0));
+    } else {
+        size_t m = a[1].u.str.n;
+        TVal sp = a[1]; tval_retain(&sp);
+        list_push(l, mk_str_n(a[0].u.str.s, (size_t)i));
+        list_push(l, sp);
+        list_push(l, mk_str_n(a[0].u.str.s + i + m, a[0].u.str.n - (size_t)i - m));
+    }
+    r->t = T_LIST; r->u.list = l;
+}
+static void m_dict_setdefault(TVM *vm, TVal *a, int argc, TVal *r) {
+    NMIN(2); NMAX(3);
+    if (!hashable(&a[1])) { char eb[96]; unhashable_msg(&a[1], eb, sizeof(eb)); die(vm, eb); }
+    int i = dict_find(a[0].u.dict, &a[1]);
+    if (i >= 0) { *r = a[0].u.dict->vals[i]; tval_retain(r); return; }
+    TVal k = a[1], v = argc == 3 ? a[2] : mk_nil();
+    tval_retain(&k); tval_retain(&v);
+    dict_set(a[0].u.dict, k, v);
+    *r = v; tval_retain(r);
+}
 /* a in b (khớp t_in của t.py) */
 static int val_in(TVM *vm, TVal *a, TVal *b) {
     if (b->t == T_STR) {
@@ -2488,6 +2681,15 @@ static TNativeFn builtin_method(const TVal *o, const char *nb) {
         if (!strcmp(nb, "isalpha")) return m_str_isalpha;
         if (!strcmp(nb, "isalnum")) return m_str_isalnum;
         if (!strcmp(nb, "isspace")) return m_str_isspace;
+        if (!strcmp(nb, "ljust")) return m_str_ljust;
+        if (!strcmp(nb, "rjust")) return m_str_rjust;
+        if (!strcmp(nb, "center")) return m_str_center;
+        if (!strcmp(nb, "zfill")) return m_str_zfill;
+        if (!strcmp(nb, "title")) return m_str_title;
+        if (!strcmp(nb, "capitalize")) return m_str_capitalize;
+        if (!strcmp(nb, "splitlines")) return m_str_splitlines;
+        if (!strcmp(nb, "index")) return m_str_index;
+        if (!strcmp(nb, "partition")) return m_str_partition;
     } else if (o->t == T_LIST) {
         if (!strcmp(nb, "append")) return m_list_append;
         if (!strcmp(nb, "pop")) return m_list_pop;
@@ -2511,6 +2713,7 @@ static TNativeFn builtin_method(const TVal *o, const char *nb) {
         if (!strcmp(nb, "pop")) return m_dict_pop;
         if (!strcmp(nb, "update")) return m_dict_update;
         if (!strcmp(nb, "copy")) return m_dict_copy;
+        if (!strcmp(nb, "setdefault")) return m_dict_setdefault;
     } else if (o->t == T_DICT && o->u.dict->kind == DK_SET) {
         if (!strcmp(nb, "add")) return m_set_add;
         if (!strcmp(nb, "has")) return m_has;
@@ -2699,6 +2902,18 @@ static void arith(TVM *vm, int op) {
             r = mk_float(x + y);
         }
         tval_free(&a); tval_free(&b); push(vm, r); return;
+    }
+    if (op == OP_MUL && ((a.t == T_STR && b.t == T_INT) ||
+                         (a.t == T_INT && b.t == T_STR))) {
+        const TVal *sv = a.t == T_STR ? &a : &b;
+        int64_t k = a.t == T_INT ? a.u.i : b.u.i;
+        size_t n = sv->u.str.n;
+        if (k < 0 || n == 0) k = 0;
+        if (k && (uint64_t)k > (size_t)-1 / 2 / n) { tval_free(&a); tval_free(&b); die(vm, "str repeat too large"); }
+        r = mk_str_uninit(n * (size_t)k);
+        for (int64_t j = 0; j < k; j++) memcpy(r.u.str.s + (size_t)j * n, sv->u.str.s, n);
+        tval_free(&a); tval_free(&b);
+        push(vm, r); return;
     }
     if (op == OP_MUL && ((a.t == T_LIST && b.t == T_INT) ||
                          (a.t == T_INT && b.t == T_LIST))) {
@@ -6598,6 +6813,239 @@ void tvm_init(TVM *vm, TProg *p) {
     p->mod_rec.t = T_NIL;
     prog_init_globals(p);
 }
+
+/* ---------- builtin mềm v7.3: list sorted divmod pow hex bin oct format __floordiv ---------- */
+/* a // b theo ngữ nghĩa Python (floor) — parser khử `//` thành __floordiv(a, b) */
+static void n_floordiv(TVM *vm, TVal *a, int argc, TVal *r) {
+    NARG(2);
+    if (a[0].t == T_INT && a[1].t == T_INT) {
+        int64_t x = a[0].u.i, y = a[1].u.i, q;
+        if (y == 0) die(vm, "division by zero");
+        if (y == -1) { *r = mk_int((int64_t)(0 - (uint64_t)x)); return; }   /* tránh trap INT64_MIN / -1 */
+        q = x / y;
+        if (x % y != 0 && ((x < 0) != (y < 0))) q--;
+        *r = mk_int(q);
+        return;
+    }
+    int oka = 1, okb = 1;
+    double x = to_num(&a[0], &oka), y = to_num(&a[1], &okb);
+    if (!oka || !okb) die(vm, "arith numbers");
+    if (y == 0) die(vm, "division by zero");
+    *r = mk_float(floor(x / y));
+}
+static void n_divmod(TVM *vm, TVal *a, int argc, TVal *r) {
+    TVal q, m;
+    NARG(2);
+    n_floordiv(vm, a, argc, &q);
+    if (a[0].t == T_INT && a[1].t == T_INT) m = mk_int(imod(a[0].u.i, a[1].u.i));
+    else {
+        int ok = 1;
+        m = mk_float(fmod_floor(to_num(&a[0], &ok), to_num(&a[1], &ok)));
+    }
+    TList *l = list_new(2);
+    list_push(l, q); list_push(l, m);
+    r->t = T_LIST; r->u.list = l;
+}
+/* (a * b) % m không tràn, không cần __int128 (MSVC) — a, b < m */
+static uint64_t mulmod_u64(uint64_t a, uint64_t b, uint64_t m) {
+    uint64_t res = 0;
+    while (b) {
+        if (b & 1) res = res >= m - a ? res - (m - a) : res + a;
+        a = a >= m - a ? a - (m - a) : a + a;
+        b >>= 1;
+    }
+    return res;
+}
+/* pow(a, b) như a ** b; pow(a, b, m) lũy thừa modulo số nguyên (dấu theo m) */
+static void n_pow(TVM *vm, TVal *a, int argc, TVal *r) {
+    NMIN(2); NMAX(3);
+    if (argc == 3) {
+        if (a[0].t != T_INT || a[1].t != T_INT || a[2].t != T_INT) die(vm, "pow(a, b, m) int");
+        int64_t e = a[1].u.i, m = a[2].u.i;
+        if (e < 0) die(vm, "pow() negative exponent");
+        if (m == 0) die(vm, "pow() modulo by zero");
+        uint64_t um = m < 0 ? 0 - (uint64_t)m : (uint64_t)m;
+        int64_t x0 = a[0].u.i;
+        uint64_t base = x0 >= 0 ? (uint64_t)x0 % um : (um - (0 - (uint64_t)x0) % um) % um, acc = 1 % um;
+        while (e > 0) {
+            if (e & 1) acc = mulmod_u64(acc, base, um);
+            base = mulmod_u64(base, base, um);
+            e >>= 1;
+        }
+        /* kết quả mang dấu của m (như Python) */
+        *r = mk_int(m < 0 && acc ? (int64_t)acc + m : (int64_t)acc);
+        return;
+    }
+    int oka = 1, okb = 1;
+    double x = to_num(&a[0], &oka), y = to_num(&a[1], &okb);
+    if (!oka || !okb) die(vm, "pow() number");
+    if (a[0].t == T_INT && a[1].t == T_INT && a[1].u.i >= 0) {
+        int64_t p = 1;
+        for (int64_t j = 0; j < a[1].u.i; j++) p *= a[0].u.i;
+        *r = mk_int(p);
+    } else *r = mk_float(pow(x, y));
+}
+/* cở số 2/8/16 có tiền tố như Python: hex(-255) == "-0xff" */
+static void radix_str(TVM *vm, TVal *a, int argc, TVal *r, int base, const char *pre) {
+    NARG(1);
+    if (a[0].t != T_INT && a[0].t != T_BOOL) die(vm, "hex/bin/oct() int");
+    int64_t x = a[0].t == T_INT ? a[0].u.i : a[0].u.b;
+    uint64_t u = x < 0 ? 0 - (uint64_t)x : (uint64_t)x;
+    char tmp[80], *p = tmp + sizeof(tmp);
+    *--p = 0;
+    do { *--p = "0123456789abcdef"[u % (uint64_t)base]; u /= (uint64_t)base; } while (u);
+    p -= 2; p[0] = pre[0]; p[1] = pre[1];
+    if (x < 0) *--p = '-';
+    *r = mk_str(p);
+}
+static void n_hex(TVM *vm, TVal *a, int argc, TVal *r) { radix_str(vm, a, argc, r, 16, "0x"); }
+static void n_bin(TVM *vm, TVal *a, int argc, TVal *r) { radix_str(vm, a, argc, r, 2, "0b"); }
+static void n_oct(TVM *vm, TVal *a, int argc, TVal *r) { radix_str(vm, a, argc, r, 8, "0o"); }
+/* list(x): list mới từ list/str/tensor/set/dict (dict -> khoá) */
+static void n_list(TVM *vm, TVal *a, int argc, TVal *r) {
+    NMAX(1);
+    TList *l;
+    if (argc == 0) { r->t = T_LIST; r->u.list = list_new(1); return; }
+    if (a[0].t == T_DICT && a[0].u.dict->kind <= DK_SET) {
+        TDict *d = a[0].u.dict;
+        l = list_new(d->len ? d->len : 1);
+        for (size_t i = 0; i < d->len; i++) { TVal k = d->keys[i]; tval_retain(&k); list_push(l, k); }
+    } else if (a[0].t == T_LIST || a[0].t == T_STR || a[0].t == T_TENSOR) {
+        size_t n = seq_len(&a[0]);
+        l = list_new(n ? n : 1);
+        for (size_t i = 0; i < n; i++) {
+            TVal e; seq_get(&a[0], i, &e);
+            if (a[0].t == T_LIST) tval_retain(&e);
+            list_push(l, e);
+        }
+    } else { die(vm, "list() iterable"); return; }
+    r->t = T_LIST; r->u.list = l;
+}
+/* sorted(xs[, key]): bản sao đã sắp, không đụng xs */
+static void n_sorted(TVM *vm, TVal *a, int argc, TVal *r) {
+    TVal args[2], tmp;
+    NMIN(1); NMAX(2);
+    n_list(vm, a, 1, &args[0]);
+    if (argc == 2) args[1] = a[1];
+    n_sort(vm, args, argc, &tmp);
+    tval_free(&tmp);
+    *r = args[0];
+}
+
+/* format(v, spec) — mini-language của Python: [[fill]align][sign][#][0][width][,][.prec][type]
+   type: s d x X o b f F e E g G % (rỗng = str(v)). f-string {x:spec} khử thành format(x, "spec"). */
+static void fmt_group3(Buf *b, const char *digits, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        if (i && (n - i) % 3 == 0) buf_c(b, ',');
+        buf_c(b, digits[i]);
+    }
+}
+static void n_format(TVM *vm, TVal *a, int argc, TVal *r) {
+    NMIN(1); NMAX(2);
+    const char *sp = "";
+    size_t sn = 0, i = 0;
+    if (argc == 2) {
+        if (a[1].t != T_STR) die(vm, "format(v, spec) str");
+        sp = a[1].u.str.s; sn = a[1].u.str.n;
+    }
+    char fill = ' ', align = 0, sign = '-', type = 0;
+    int alt = 0, comma = 0, width = 0, prec = -1;
+    if (sn >= 2 && (sp[1] == '<' || sp[1] == '>' || sp[1] == '^' || sp[1] == '=')) { fill = sp[0]; align = sp[1]; i = 2; }
+    else if (sn >= 1 && (sp[0] == '<' || sp[0] == '>' || sp[0] == '^' || sp[0] == '=')) { align = sp[0]; i = 1; }
+    if (i < sn && (sp[i] == '+' || sp[i] == '-' || sp[i] == ' ')) sign = sp[i++];
+    if (i < sn && sp[i] == '#') { alt = 1; i++; }
+    if (i < sn && sp[i] == '0') { if (!align) { fill = '0'; align = '='; } i++; }
+    while (i < sn && sp[i] >= '0' && sp[i] <= '9') { width = width * 10 + (sp[i++] - '0'); if (width > 4096) die(vm, "format() width"); }
+    if (i < sn && sp[i] == ',') { comma = 1; i++; }
+    if (i < sn && sp[i] == '.') {
+        i++; prec = 0;
+        if (i >= sn || sp[i] < '0' || sp[i] > '9') die(vm, "format() precision");
+        while (i < sn && sp[i] >= '0' && sp[i] <= '9') { prec = prec * 10 + (sp[i++] - '0'); if (prec > 300) die(vm, "format() precision"); }
+    }
+    if (i < sn) type = sp[i++];
+    if (i < sn) die(vm, "format() spec");
+
+    Buf body = {0, 0, 0};
+    const char *pfx = "";
+    int neg = 0, numeric = 0;
+    TVal *v = &a[0];
+    if (type == 0 && (v->t == T_INT || v->t == T_FLOAT))
+        type = v->t == T_INT ? 'd' : prec < 0 ? 'r' : 'g';      /* 'r' = như str(x) */
+    if (type == 0 || type == 's') {
+        if (type == 's' && v->t != T_STR) die(vm, "format() 's' str");
+        TVal s = fmt_str(v);
+        size_t n = s.u.str.n;
+        if (prec >= 0 && (size_t)prec < n) n = (size_t)prec;
+        buf_put(&body, s.u.str.s, n);
+        tval_free(&s);
+    }
+    if (type == 'd' || type == 'x' || type == 'X' || type == 'o' || type == 'b') {
+        if (v->t != T_INT && v->t != T_BOOL) die(vm, "format() int");
+        if (prec >= 0) die(vm, "format() precision with int");
+        int64_t x = v->t == T_INT ? v->u.i : v->u.b;
+        uint64_t u = x < 0 ? 0 - (uint64_t)x : (uint64_t)x;
+        int base = type == 'd' ? 10 : type == 'o' ? 8 : type == 'b' ? 2 : 16;
+        const char *dg = type == 'X' ? "0123456789ABCDEF" : "0123456789abcdef";
+        char tmp[72], *p = tmp + sizeof(tmp);
+        size_t nd;
+        do { *--p = dg[u % (uint64_t)base]; u /= (uint64_t)base; } while (u);
+        nd = (size_t)(tmp + sizeof(tmp) - p);
+        neg = x < 0; numeric = 1;
+        if (alt) pfx = type == 'x' ? "0x" : type == 'X' ? "0X" : type == 'o' ? "0o" : type == 'b' ? "0b" : "";
+        if (comma && type == 'd') fmt_group3(&body, p, nd); else buf_put(&body, p, nd);
+    } else if (type == 'f' || type == 'F' || type == 'e' || type == 'E' || type == 'g' || type == 'G' || type == '%' || type == 'r') {
+        int ok = 1;
+        double x = to_num(v, &ok);
+        if (!ok || v->t == T_STR) die(vm, "format() number");
+        if (type == '%') x *= 100.0;
+        neg = x < 0 || (x == 0 && signbit(x));
+        if (neg) x = -x;
+        numeric = 1;
+        char tmp[400];
+        if (x != x) snprintf(tmp, sizeof(tmp), type == 'F' || type == 'E' || type == 'G' ? "NAN" : "nan");
+        else if (x > 1.7976931348623157e308) snprintf(tmp, sizeof(tmp), type == 'F' || type == 'E' || type == 'G' ? "INF" : "inf");
+        else if (type == 'r') fmt_double(x, tmp, sizeof(tmp));
+        else {
+            char cf[8];
+            char ct = type == '%' ? 'f' : type == 'F' ? 'f' : type;
+            snprintf(cf, sizeof(cf), "%%%s.*%c", alt ? "#" : "", ct);
+            snprintf(tmp, sizeof(tmp), cf, prec < 0 ? 6 : prec, x);
+            if (type == 'F') for (char *q = tmp; *q; q++) if (*q >= 'a' && *q <= 'z') *q = (char)(*q - 32);
+        }
+        if (comma) {
+            size_t nd = 0;
+            while (tmp[nd] >= '0' && tmp[nd] <= '9') nd++;
+            fmt_group3(&body, tmp, nd);
+            buf_put(&body, tmp + nd, strlen(tmp + nd));
+        } else buf_put(&body, tmp, strlen(tmp));
+        if (type == '%') buf_c(&body, '%');
+    } else if (type != 0 && type != 's') {
+        free(body.s);
+        die(vm, "format() unknown type");
+    }
+
+    /* ghép dấu + tiền tố + thân, rồi căn lề */
+    Buf out = {0, 0, 0};
+    char sg[2] = {0, 0};
+    if (numeric && neg) sg[0] = '-';
+    else if (numeric && sign == '+') sg[0] = '+';
+    else if (numeric && sign == ' ') sg[0] = ' ';
+    size_t head = strlen(sg) + strlen(pfx), len = head + body.n;
+    size_t pad = (size_t)width > len ? (size_t)width - len : 0;
+    if (!align) align = numeric ? '>' : '<';
+    if (align == '=' && !numeric) align = '>';
+    size_t lp = align == '<' ? 0 : align == '^' ? pad / 2 : align == '=' ? 0 : pad;
+    size_t rp = align == '<' ? pad : align == '^' ? pad - pad / 2 : 0;
+    for (size_t k = 0; k < lp; k++) buf_c(&out, fill);
+    buf_put(&out, sg, strlen(sg));
+    buf_put(&out, pfx, strlen(pfx));
+    if (align == '=') for (size_t k = 0; k < pad; k++) buf_c(&out, fill);
+    buf_put(&out, body.s ? body.s : "", body.n);
+    for (size_t k = 0; k < rp; k++) buf_c(&out, fill);
+    *r = mk_str_n(out.s ? out.s : "", out.n);
+    free(out.s); free(body.s);
+}
+
 /* cấp mảng global + đặt builtin (chương trình chính và module nạp bằng load) */
 static void prog_init_globals(TProg *p) {
     p->globals = (TVal*)calloc(p->nglobals ? p->nglobals : 1, sizeof(TVal));
@@ -6640,6 +7088,15 @@ static void prog_init_globals(TProg *p) {
             {NAT_FLOOR, n_floor, "floor"},
             {NAT_CEIL, n_ceil, "ceil"},
             {NAT_LOAD, n_load, "load"},
+            {NAT_LIST, n_list, "list"},
+            {NAT_SORTED, n_sorted, "sorted"},
+            {NAT_DIVMOD, n_divmod, "divmod"},
+            {NAT_POW, n_pow, "pow"},
+            {NAT_HEX, n_hex, "hex"},
+            {NAT_BIN, n_bin, "bin"},
+            {NAT_OCT, n_oct, "oct"},
+            {NAT_FORMAT, n_format, "format"},
+            {NAT___FLOORDIV, n_floordiv, "__floordiv"},
         };
         size_t i;
         if (NAT_PI < p->nglobals) p->globals[NAT_PI] = mk_float(3.141592653589793);
@@ -7373,6 +7830,12 @@ int tvm_run(TVM *vm) {
                     tval_free(&ix); tval_free(&cv); die(vm, "index int");
                 }
                 int64_t i = ix.u.i;
+                if (i < 0) {                     /* chỉ số âm đếm từ cuối như Python */
+                    if (cv.t == T_LIST) i += (int64_t)cv.u.list->len;
+                    else if (cv.t == T_STR) i += (int64_t)cv.u.str.n;
+                    else if (cv.t == T_TENSOR) i += (int64_t)tensor_len0(cv.u.ten);
+                    if (i < 0) i = ix.u.i;      /* vẫn âm: báo lỗi với chỉ số gốc */
+                }
                 if (cv.t == T_LIST) {
                     if (i < 0 || i >= (int64_t)cv.u.list->len) {
                         char eb[96];
@@ -7415,6 +7878,7 @@ int tvm_run(TVM *vm) {
             TVal v = pop(vm), ix = pop(vm), cv = pop(vm);
             if (cv.t == T_LIST) {
                 if (ix.t != T_INT) { tval_free(&v); tval_free(&ix); tval_free(&cv); die(vm, "index int"); }
+                if (ix.u.i < 0 && ix.u.i + (int64_t)cv.u.list->len >= 0) ix.u.i += (int64_t)cv.u.list->len;
                 if (ix.u.i < 0 || ix.u.i >= (int64_t)cv.u.list->len) {
                     tval_free(&v); tval_free(&ix); tval_free(&cv); die(vm, "assign range");
                 }

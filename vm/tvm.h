@@ -298,7 +298,16 @@ enum {
 #define NAT_CEIL 49
 #define NAT_PI 50
 #define NAT_LOAD 51
-#define NAT_NFIXED 52   /* user globals bắt đầu từ đây (tcomp.py) */
+#define NAT_LIST 52
+#define NAT_SORTED 53
+#define NAT_DIVMOD 54
+#define NAT_POW 55
+#define NAT_HEX 56
+#define NAT_BIN 57
+#define NAT_OCT 58
+#define NAT_FORMAT 59
+#define NAT___FLOORDIV 60
+#define NAT_NFIXED 61   /* user globals bắt đầu từ đây (tcomp.py) */
 
 /* Gọi lại hàm T từ trong native (map/filter/sort cmp): dừng vòng lặp khi
    số frame rơi về <= stop_nf (0 = chạy tới HALT như bình thường). */

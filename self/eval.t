@@ -106,6 +106,24 @@ fn env_get(env, name):
 
 # builtin mềm của host (tensor + toán học): trả thẳng hàm/giá trị của host
 fn soft_bltin(name):
+    if name == "sorted":
+        return {"__bltin__": "sorted"}
+    if name == "list":
+        return list
+    if name == "divmod":
+        return divmod
+    if name == "pow":
+        return pow
+    if name == "hex":
+        return hex
+    if name == "bin":
+        return bin
+    if name == "oct":
+        return oct
+    if name == "format":
+        return format
+    if name == "__floordiv":
+        return __floordiv
     if name == "zeros":
         return zeros
     if name == "ones":
@@ -326,6 +344,24 @@ fn attr_get(o, f):
             return o.isalnum
         if f == "isspace":
             return o.isspace
+        if f == "ljust":
+            return o.ljust
+        if f == "rjust":
+            return o.rjust
+        if f == "center":
+            return o.center
+        if f == "zfill":
+            return o.zfill
+        if f == "title":
+            return o.title
+        if f == "capitalize":
+            return o.capitalize
+        if f == "splitlines":
+            return o.splitlines
+        if f == "index":
+            return o.index
+        if f == "partition":
+            return o.partition
         raise "str has no ." + f
     if type(o) == "list":
         if f == "len":
@@ -377,6 +413,8 @@ fn attr_get(o, f):
             return o.update
         if f == "copy":
             return o.copy
+        if f == "setdefault":
+            return o.setdefault
         raise "dict has no ." + f
     raise "no attr ." + f + " here"
 
@@ -581,6 +619,8 @@ fn do_abs(args):
     return v
 
 fn do_round(args):
+    if args.len == 2:
+        return round(args[0], args[1])
     if args.len != 1:
         raise "round() number"
     v = b_num(args[0], "round")
@@ -594,10 +634,26 @@ fn do_round(args):
         return float(f)
     return f
 
-fn do_minmax(args, ismin):
+fn do_minmax(args, ismin, mods):
     who = "max"
     if ismin:
         who = "min"
+    if args.len > 2:
+        return do_minmax([args], ismin, mods)
+    if args.len == 2 and (is_userfn(args[1]) or is_bltin(args[1]) or is_bound(args[1])):
+        xs0 = b_seq(args[0], who)
+        if len(xs0) > 0:
+            mut bx = xs0[0]
+            mut bk = do_call(args[1], [bx], mods)
+            mut q = 1
+            while q < len(xs0):
+                k = do_call(args[1], [xs0[q]], mods)
+                c = b_cmp(k, bk, who)
+                if (ismin and c < 0) or (not ismin and c > 0):
+                    bx = xs0[q]
+                    bk = k
+                q = q + 1
+            return bx
     if args.len == 2:
         b_cmp(args[0], args[1], who)
         if ismin:
@@ -827,6 +883,12 @@ fn do_filter(args, mods):
     return out
 
 fn eval_bltin(name, args, mods):
+    if name == "__floordiv":
+        return __floordiv(args[0], args[1])
+    if name == "format":
+        if args.len == 1:
+            return format(args[0])
+        return format(args[0], args[1])
     if name == "len":
         v = args[0]
         if is_rec(v) and dict_has(v["m"], "__len__"):
@@ -841,6 +903,8 @@ fn eval_bltin(name, args, mods):
     if name == "str":
         return bltin_str(args[0])
     if name == "int":
+        if args.len == 2:
+            return int(args[0], args[1])
         return int(args[0])
     if name == "float":
         return float(args[0])
@@ -849,6 +913,8 @@ fn eval_bltin(name, args, mods):
     if name == "range":
         if args.len == 1:
             return range(args[0])
+        if args.len == 3:
+            return range(args[0], args[1], args[2])
         return range(args[0], args[1])
     if name == "open":
         if args.len == 1:
@@ -889,9 +955,9 @@ fn eval_bltin(name, args, mods):
     if name == "round":
         return do_round(args)
     if name == "min":
-        return do_minmax(args, true)
+        return do_minmax(args, true, mods)
     if name == "max":
-        return do_minmax(args, false)
+        return do_minmax(args, false, mods)
     if name == "sum":
         return do_sum(args)
     if name == "any":
@@ -1161,6 +1227,13 @@ fn do_call(f, args, mods):
         if b == "__lsort":
             do_sort(args, mods)
             return nil
+        if b == "sorted":
+            if args.len < 1 or args.len > 2:
+                raise_err("arity")
+            mut a2 = [list(args[0])]
+            if args.len == 2:
+                a2.append(args[1])
+            return do_sort(a2, mods)
         if b == "set":
             if args.len == 0:
                 return set()

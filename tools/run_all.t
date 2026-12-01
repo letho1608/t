@@ -1,4 +1,4 @@
-# run_all.t — Chạy toàn bộ suite kiểm thử của Ngôn ngữ T (v7.2, thuần T)
+# run_all.t — Chạy toàn bộ suite kiểm thử của Ngôn ngữ T (v7.3, thuần T)
 import os
 import time
 
@@ -28,7 +28,8 @@ T_TESTS = [
     "tests/test_run_gguf.t", "tests/sqlite_test.t", "tests/base64_test.t",
     "tests/cuda_test.t", "tests/gemm_mt.t", "tests/fusedbwd.t",
     "tests/cublas_test.t", "tests/vulkan_test.t", "tests/jitarm64.t",
-    "tests/v60_test.t", "tests/v70_rust_opt_test.t", "tests/methods.t"
+    "tests/v60_test.t", "tests/v70_rust_opt_test.t", "tests/methods.t",
+    "tests/v73_test.t"
 ]
 
 fn pad_right(s, w):

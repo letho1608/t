@@ -27,7 +27,7 @@ os.write_file(messy, "fn g(x):\n  return x + 1\nprint(g(1))\n")
 
 # 1. trun --version khớp phiên bản hiện tại
 rv = run_ok([trun, "--version"], 0)
-assert rv["out"].startswith("T 7.2 ")
+assert rv["out"].startswith("T 7.3 ")
 print("OK version")
 
 # 2. tcheck: file đầu tiên phải được kiểm tra, không bị nuốt mất

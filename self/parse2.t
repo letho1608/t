@@ -994,13 +994,13 @@ fn parse_stmt0(st):
                 return ["print", a]
     e = parse_expr(st)
     a = st[0][st[1]]
-    if a[0] == "OP" and (a[1] == "=" or a[1] == "+=" or a[1] == "-=" or a[1] == "*=" or a[1] == "/=" or a[1] == "%=" or a[1] == "&=" or a[1] == "|=" or a[1] == "^=" or a[1] == "<<=" or a[1] == ">>="):
+    if a[0] == "OP" and (a[1] == "=" or a[1] == "+=" or a[1] == "-=" or a[1] == "*=" or a[1] == "/=" or a[1] == "//=" or a[1] == "%=" or a[1] == "&=" or a[1] == "|=" or a[1] == "^=" or a[1] == "<<=" or a[1] == ">>="):
         if e[0] != "var" and e[0] != "idx" and e[0] != "attr":
             raise tok_line(a) + "bad assign target"
         st[1] = st[1] + 1
         mut v = parse_expr(st)
         if a[1] != "=":
-            v = ["bin", a[1][0:a[1].len - 1], e, v]
+            v = mk_bin(a[1][0:a[1].len - 1], e, v)
         return ["assign", e, v]
     return ["expr", e]
 
@@ -1063,20 +1063,48 @@ fn parse_not(st):
         return ["un", "not", parse_not(st)]
     return parse_cmp(st)
 
+fn is_cmp_op(t):
+    return t[0] == "OP" and (t[1] == "==" or t[1] == "!=" or t[1] == "<" or t[1] == ">" or t[1] == "<=" or t[1] == ">=")
+
+# toán hạng giữa của chuỗi so sánh được tính 2 lần khi khử thành and,
+# nên chỉ nhận biểu thức không có tác dụng phụ
+fn pure_operand(e):
+    k = e[0]
+    if k == "var" or k == "num" or k == "str" or k == "lit":
+        return true
+    if k == "attr":
+        return pure_operand(e[1])
+    if k == "un" and e[1] == "-":
+        return pure_operand(e[2])
+    if k == "bin" and e[1] != "and" and e[1] != "or" and e[1] != "in":
+        return pure_operand(e[2]) and pure_operand(e[3])
+    return false
+
 fn parse_cmp(st):
-    e = parse_bitor(st)
+    mut e = parse_bitor(st)
     mut go = true
+    mut prev = nil
     while go:
         t = st[0][st[1]]
-        if t[0] == "OP" and (t[1] == "==" or t[1] == "!=" or t[1] == "<" or t[1] == ">" or t[1] == "<=" or t[1] == ">="):
+        if is_cmp_op(t):
             st[1] = st[1] + 1
-            e = ["bin", t[1], e, parse_bitor(st)]
+            rhs = parse_bitor(st)
+            if prev == nil:
+                e = ["bin", t[1], e, rhs]
+            else:
+                # a < b < c  ==  a < b and b < c (b được tính 2 lần nên phải thuần)
+                if not pure_operand(prev):
+                    raise tok_line(t) + "chained comparison needs a simple middle operand (name, literal or arithmetic)"
+                e = ["bin", "and", e, ["bin", t[1], prev, rhs]]
+            prev = rhs
         elif is_kw(t, "in"):
             st[1] = st[1] + 1
             e = ["bin", "in", e, parse_bitor(st)]
+            prev = nil
         elif is_kw(t, "not") and is_kw(st[0][st[1] + 1], "in"):
             st[1] = st[1] + 2
             e = ["un", "not", ["bin", "in", e, parse_bitor(st)]]
+            prev = nil
         else:
             go = false
     return e
@@ -1121,11 +1149,17 @@ fn parse_add(st):
 fn parse_mul(st):
     e = parse_un(st)
     # @ cùng mức với * / % (như Python): X @ W + b == (X @ W) + b
-    while is_op(st[0][st[1]], "*") or is_op(st[0][st[1]], "/") or is_op(st[0][st[1]], "%") or is_op(st[0][st[1]], "@"):
+    while is_op(st[0][st[1]], "*") or is_op(st[0][st[1]], "/") or is_op(st[0][st[1]], "//") or is_op(st[0][st[1]], "%") or is_op(st[0][st[1]], "@"):
         op = st[0][st[1]][1]
         st[1] = st[1] + 1
-        e = ["bin", op, e, parse_un(st)]
+        e = mk_bin(op, e, parse_un(st))
     return e
+
+# a // b khử thành builtin __floordiv(a, b) (chia lấy phần nguyên kiểu floor như Python)
+fn mk_bin(op, l, r):
+    if op == "//":
+        return ["bltin", "__floordiv", [l, r]]
+    return ["bin", op, l, r]
 
 fn parse_un(st):
     if is_kw(st[0][st[1]], "await"):
@@ -1287,9 +1321,11 @@ fn parse_atom(st):
                 parts.append(["s", p[1]])
             else:
                 st2 = [p[1], 0]
-                e = parse_expr(st2)
+                mut e = parse_expr(st2)
                 if st2[0][st2[1]][0] != "EOF":
                     raise "trailing in f-string"
+                if p.len > 2:
+                    e = ["bltin", "format", [e, ["str", p[2]]]]
                 parts.append(["e", e])
         return ["fstr", parts]
     if t[0] == "KW" and (t[1] == "true" or t[1] == "false" or t[1] == "nil"):

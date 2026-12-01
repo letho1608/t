@@ -73,8 +73,11 @@ fn scan_fstr(src, i, n, line):
             mut depth = 1
             mut k = j + 1
             mut qq = ""
+            mut colon = -1
             while k < n and depth > 0:
                 d = src[k:k + 1]
+                if qq == "" and depth == 1 and d == ":" and colon < 0:
+                    colon = k
                 if qq != "":
                     if d == "\\":
                         k = k + 2
@@ -98,7 +101,11 @@ fn scan_fstr(src, i, n, line):
                     k = k + 1
             if depth != 0:
                 raise "unclosed { in f-string line " + str(line)
-            parts.append(["e", tokenize(src[j + 1:k])])
+            if colon >= 0:
+                # {expr:spec} -> format(expr, "spec")
+                parts.append(["e", tokenize(src[j + 1:colon]), src[colon + 1:k]])
+            else:
+                parts.append(["e", tokenize(src[j + 1:k])])
             j = k + 1
         elif c == "}":
             raise "lone } in f-string line " + str(line)
@@ -198,10 +205,10 @@ fn tokenize(src):
         else:
             three = src[i:i + 3]
             two = src[i:i + 2]
-            if three == "<<=" or three == ">>=":
+            if three == "<<=" or three == ">>=" or three == "//=":
                 toks.append(["OP", three, str(line)])
                 i = i + 3
-            elif two == "==" or two == "!=" or two == "<=" or two == ">=" or two == "**" or two == "->" or two == "+=" or two == "-=" or two == "*=" or two == "/=" or two == "%=" or two == "<<" or two == ">>" or two == "&=" or two == "|=" or two == "^=":
+            elif two == "==" or two == "!=" or two == "<=" or two == ">=" or two == "**" or two == "//" or two == "->" or two == "+=" or two == "-=" or two == "*=" or two == "/=" or two == "%=" or two == "<<" or two == ">>" or two == "&=" or two == "|=" or two == "^=":
                 toks.append(["OP", two, str(line)])
                 i = i + 2
             elif c == "+" or c == "-" or c == "*" or c == "/" or c == "%" or c == "@" or c == "<" or c == ">" or c == "=" or c == "(" or c == ")" or c == ":" or c == "," or c == "[" or c == "]" or c == "{" or c == "}" or c == "." or c == "&" or c == "|" or c == "^" or c == "~" or c == "?":

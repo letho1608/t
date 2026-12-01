@@ -617,6 +617,7 @@ static int ten_setitem(TTensor *t, int64_t i, const TVal *v, char *eb, size_t eb
     size_t n = ten_len0(t);
     ptrdiff_t st[TMAXDIM];
     size_t off;
+    if (i < 0) i += (int64_t)n;
     if (i < 0 || (uint64_t)i >= n) { snprintf(eb, ebn, "assign range"); return 0; }
     off = ten_phys(t, st);
     off = (size_t)((ptrdiff_t)off + (ptrdiff_t)i * st[0]);
@@ -681,11 +682,13 @@ static void ten_select(TVM *vm, const TTensor *t, const TList *key, int *rnd, si
             continue;
         }
         if (k->t != T_INT) die(vm, "index int");
-        if (k->u.i < 0 || (uint64_t)k->u.i >= t->shape[ax]) {
+        int64_t ki = k->u.i;
+        if (ki < 0) ki += (int64_t)t->shape[ax];          /* chỉ số âm theo trục */
+        if (ki < 0 || (uint64_t)ki >= t->shape[ax]) {
             snprintf(eb, sizeof(eb), "index %lld out of range (len %zu)", (long long)k->u.i, t->shape[ax]);
             die(vm, eb);
         }
-        p += (ptrdiff_t)k->u.i * st[ax];
+        p += (ptrdiff_t)ki * st[ax];
     }
     (void)empty;
     *rnd = nk;

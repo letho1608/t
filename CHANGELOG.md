@@ -5,6 +5,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ---
 
+## [7.3.0] - 2026-12-02
+
+### Added
+- **Floor Division Operator**: The `//` and `//=` operators perform Python-style floor division on integers and floats; the parser lowers them to the `__floordiv` builtin.
+- **Chained Comparisons**: Expressions such as `0 <= i < n` desugar to `0 <= i and i < n`. The middle operand must be free of side effects (a name, literal, attribute, or arithmetic on those), because it is evaluated twice.
+- **Negative Indexing**: Lists, strings, and tensors (including multi-axis `t[-1, -1]`) accept negative indices for reads and writes. JIT-compiled code deoptimizes to the interpreter for negative indices, so results stay identical.
+- **String Repetition**: `"ab" * 3` and `3 * "ab"` repeat strings, matching the existing list repetition.
+- **Format Specifications**: The `format(value[, spec])` builtin implements the Python format-spec mini-language (fill, alignment, sign, `#`, zero padding, width, thousands separators, precision, and the `s d x X o b f F e E g G %` types), and f-strings accept `{expr:spec}`.
+- **New Builtins**: `list`, `sorted`, `divmod`, `pow` (including modular exponentiation), `hex`, `bin`, and `oct` are available as soft builtins that user code can shadow.
+- **Extended Builtins**: `range(a, b, step)`, `int(s, base)`, `round(x, ndigits)`, `min`/`max` with a key function or more than two arguments, and `any([])`/`all([])` returning `false`/`true`.
+- **String and Dictionary Methods**: Strings now support `ljust`, `rjust`, `center`, `zfill`, `title`, `capitalize`, `splitlines`, `index`, `partition`, and `split(sep, maxsplit)`; dictionaries support `setdefault`.
+- **Tooling**: The language server documents the new builtins, and the VS Code grammar highlights them along with `//` and `//=`.
+
+### Fixed
+- **AOT Arithmetic Semantics**: `std/aot.t` now emits floor-semantics helpers for `%` and `//` in generated C and Rust code. Previously `%` compiled to the truncating C/Rust operator and returned results that differed from the interpreter for negative operands.
+
+---
+
 ## [7.2.0] - 2026-12-02
 
 ### Added

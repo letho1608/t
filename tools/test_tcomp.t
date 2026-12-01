@@ -27,7 +27,7 @@ CASES = [
     ["tests/aitest.t", false], ["tests/stdlib.t", false],
     ["tests/jitrec.t", false], ["tests/jitdict.t", false],
     ["tests/loadmod_m.t", false], ["tests/loadmod.t", false],
-    ["tests/methods.t", false]
+    ["tests/methods.t", false], ["tests/v73_test.t", false]
 ]
 
 EVAL_CASES = [
@@ -35,7 +35,7 @@ EVAL_CASES = [
     "tests/fstr.t", "tests/hoist.t", "tests/builtins.t", "tests/lang.t",
     "tests/tryflow.t", "tests/bytesem.t", "tests/tensor.t",
     "tests/lambda.t", "tests/loadmod.t", "tests/fusedbwd.t",
-    "tests/methods.t"
+    "tests/methods.t", "tests/v73_test.t"
 ]
 
 fn compile_with(stage, src, out, bundle):

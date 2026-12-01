@@ -6,9 +6,9 @@ import host
 BUILTIN_DOCS = {
     "print": ["print(x, ...)", "In các giá trị ra stdout, cách nhau bởi dấu cách."],
     "len": ["len(x) -> int", "Độ dài của chuỗi, danh sách, dict hoặc tensor."],
-    "range": ["range(n) | range(a, b) -> list", "Tạo dãy số nguyên."],
+    "range": ["range(n) | range(a, b[, step]) -> list", "Tạo dãy số nguyên (step âm đếm lùi)."],
     "str": ["str(x) -> str", "Chuyển giá trị bất kỳ sang chuỗi."],
-    "int": ["int(x) -> int", "Ép kiểu sang số nguyên 64-bit."],
+    "int": ["int(x) | int(s, base) -> int", "Ép kiểu sang số nguyên 64-bit; base 2..36 (0 = nhận tiền tố 0x/0o/0b)."],
     "float": ["float(x) -> float", "Ép kiểu sang số thực 64-bit."],
     "type": ["type(x) -> str", "Trả về tên kiểu của giá trị."],
     "open": ["open(path[, mode]) -> file", "Mở file để đọc/ghi."],
@@ -24,7 +24,7 @@ BUILTIN_DOCS = {
     "exp": ["exp(x) -> float|Tensor", "e mũ x."],
     "log": ["log(x) -> float|Tensor", "Logarit tự nhiên ln(x)."],
     "abs": ["abs(x) -> num|Tensor", "Trị tuyệt đối."],
-    "round": ["round(x) -> int", "Làm tròn tới số nguyên gần nhất."],
+    "round": ["round(x[, n]) -> num", "Làm tròn (nửa ra xa 0); n = số chữ số thập phân."],
     "floor": ["floor(x) -> int|Tensor", "Làm tròn xuống."],
     "ceil": ["ceil(x) -> int|Tensor", "Làm tròn lên."],
     "ord": ["ord(ch) -> int", "Mã byte của ký tự đầu."],
@@ -38,8 +38,16 @@ BUILTIN_DOCS = {
     "rand": ["rand(shape) -> Tensor", "Tensor ngẫu nhiên phân phối đều [0, 1)."],
     "randn": ["randn(shape) -> Tensor", "Tensor ngẫu nhiên chuẩn N(0, 1)."],
     "sum": ["sum(xs[, init])", "Tổng phần tử."],
-    "min": ["min(xs) | min(a, b)", "Giá trị nhỏ nhất."],
-    "max": ["max(xs) | max(a, b)", "Giá trị lớn nhất."]
+    "min": ["min(xs[, key]) | min(a, b, ...)", "Giá trị nhỏ nhất (key: hàm 1 tham số)."],
+    "max": ["max(xs[, key]) | max(a, b, ...)", "Giá trị lớn nhất (key: hàm 1 tham số)."],
+    "list": ["list([x]) -> list", "List mới từ list/str/tensor/set/dict (dict -> khoá)."],
+    "sorted": ["sorted(xs[, key]) -> list", "Bản sao đã sắp xếp, không đổi xs."],
+    "divmod": ["divmod(a, b) -> [q, r]", "Thương floor và phần dư (như a // b, a % b)."],
+    "pow": ["pow(a, b[, m]) -> num", "Lũy thừa; với m: lũy thừa modulo số nguyên."],
+    "hex": ["hex(n) -> str", "Chuỗi thập lục phân có tiền tố 0x."],
+    "bin": ["bin(n) -> str", "Chuỗi nhị phân có tiền tố 0b."],
+    "oct": ["oct(n) -> str", "Chuỗi bát phân có tiền tố 0o."],
+    "format": ["format(v[, spec]) -> str", "Định dạng theo spec kiểu Python: [[fill]align][sign][#][0][width][,][.prec][type]; f\"{x:spec}\" dùng hàm này."]
 }
 
 KEYWORDS = [

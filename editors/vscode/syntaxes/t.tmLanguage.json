@@ -121,7 +121,7 @@
       "patterns": [
         {
           "name": "support.function.builtin.t",
-          "match": "\\b(print|len|range|str|int|float|type|tensor|open|read|write|close|ord|chr|argv|mem|f64bits|abs|round|min|max|sum|any|all|sort|reversed|enumerate|zip|map|filter|set|input|zeros|ones|full|arange|eye|rand|randn|seed|sqrt|exp|log|sin|cos|tanh|floor|ceil|pi|load)\\b"
+          "match": "\\b(print|len|range|str|int|float|type|tensor|open|read|write|close|ord|chr|argv|mem|f64bits|abs|round|min|max|sum|any|all|sort|reversed|enumerate|zip|map|filter|set|input|zeros|ones|full|arange|eye|rand|randn|seed|sqrt|exp|log|sin|cos|tanh|floor|ceil|pi|load|list|sorted|divmod|pow|hex|bin|oct|format)\\b"
         }
       ]
     },
@@ -133,7 +133,7 @@
         },
         {
           "name": "keyword.operator.arithmetic.t",
-          "match": "(\\+=|-=|\\*=|/=|%=|\\*\\*|\\+|-|\\*|/|%|@)"
+          "match": "(//=|\\+=|-=|\\*=|/=|%=|\\*\\*|//|\\+|-|\\*|/|%|@)"
         },
         {
           "name": "keyword.operator.comparison.t",

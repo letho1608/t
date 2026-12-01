@@ -30,7 +30,8 @@ fn natnames():
         "sort", "reversed", "enumerate", "zip", "map", "filter",
         "set", "input", "__struct", "__new",
         "zeros", "ones", "full", "arange", "eye", "rand", "randn", "seed",
-        "sqrt", "exp", "log", "sin", "cos", "tanh", "floor", "ceil", "pi", "load"]
+        "sqrt", "exp", "log", "sin", "cos", "tanh", "floor", "ceil", "pi", "load",
+        "list", "sorted", "divmod", "pow", "hex", "bin", "oct", "format", "__floordiv"]
 
 fn build_nat():
     mut d = {}
