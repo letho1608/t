@@ -1,6 +1,5 @@
 # tests/hoist.t — dùng GLOBAL khai báo SAU khi định nghĩa hàm (hoist slot)
-# Giới hạn còn lại: biến có block scope (vòng for/if) định nghĩa sau
-# thì closure chưa thấy — cả 4 runtime đều giống nhau (xem SPEC).
+# Kể cả biến khai báo SAU trong block (vòng for/if) của hàm bao: closure vẫn thấy.
 fn peek():
     return later
 
@@ -46,4 +45,20 @@ mut k = 0
 while k < fns.len:
     print(fns[k]())
     k = k + 1
+
+# closure trong block thấy biến gán sau nó trong cùng block / cùng hàm
+fn outer():
+    out = []
+    for j in range(2):
+        fn g2():
+            return later2 * 10 + j
+        later2 = j + 1
+        out.append(g2())
+    if true:
+        fn h2():
+            return y2
+        y2 = 7
+        out.append(h2())
+    return out
+print(outer())
 print("HOIST OK")

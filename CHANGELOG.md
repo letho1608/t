@@ -5,6 +5,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ---
 
+## [7.2.0] - 2026-12-02
+
+### Added
+- **String Methods**: Strings now support `count`, `rfind`, `lstrip`, `rstrip`, `isdigit`, `isalpha`, `isalnum`, and `isspace`, with Python-compatible semantics.
+- **List Methods**: Lists now support `remove`, `reverse`, `count`, `copy`, and an in-place `sort([key])` method that mirrors the `sort` builtin.
+- **Dictionary Methods**: Dictionaries now support `pop(key[, default])`, `update(other)`, and `copy()`.
+- **Test Coverage**: The `tests/methods.t` suite verifies the new methods byte-for-byte across the virtual machine and the self-hosted evaluator, and the `tools/test_cli.t` suite exercises the `tcheck`, `ffmt`, and `taot` command-line tools.
+
+### Fixed
+- **CLI Argument Handling**: The `tcheck`, `taot`, and `tpkg` tools no longer discard the first argument when it ends in `.t`, and `ffmt` no longer skips the first file; `ffmt --check` now exits with status 1 instead of raising an error. Previously `trun tools/tcheck.t app.t` printed only the usage message.
+- **Version Reporting**: `trun --version` and the REPL banner now report the current release instead of `3.0`, and the version line names the JIT architecture the binary was compiled for.
+
+---
+
 ## [7.1.0] - 2026-11-08
 
 ### Added

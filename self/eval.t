@@ -310,6 +310,22 @@ fn attr_get(o, f):
             return o.startswith
         if f == "endswith":
             return o.endswith
+        if f == "lstrip":
+            return o.lstrip
+        if f == "rstrip":
+            return o.rstrip
+        if f == "count":
+            return o.count
+        if f == "rfind":
+            return o.rfind
+        if f == "isdigit":
+            return o.isdigit
+        if f == "isalpha":
+            return o.isalpha
+        if f == "isalnum":
+            return o.isalnum
+        if f == "isspace":
+            return o.isspace
         raise "str has no ." + f
     if type(o) == "list":
         if f == "len":
@@ -328,6 +344,17 @@ fn attr_get(o, f):
             return o.extend
         if f == "index":
             return o.index
+        if f == "remove":
+            return o.remove
+        if f == "reverse":
+            return o.reverse
+        if f == "count":
+            return o.count
+        if f == "copy":
+            return o.copy
+        if f == "sort":
+            # đi qua do_sort để hàm khoá là closure T vẫn gọi được
+            return {"__tbound__": true, "fn": {"__bltin__": "__lsort"}, "self": o}
         raise "list has no ." + f
     if type(o) == "dict":
         if f == "len":
@@ -344,6 +371,12 @@ fn attr_get(o, f):
             return o.has
         if f == "remove":
             return o.remove
+        if f == "pop":
+            return o.pop
+        if f == "update":
+            return o.update
+        if f == "copy":
+            return o.copy
         raise "dict has no ." + f
     raise "no attr ." + f + " here"
 
@@ -1125,6 +1158,9 @@ fn do_call(f, args, mods):
         b = f["__bltin__"]
         if b == "print":
             return do_print(args)
+        if b == "__lsort":
+            do_sort(args, mods)
+            return nil
         if b == "set":
             if args.len == 0:
                 return set()

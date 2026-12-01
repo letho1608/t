@@ -2,6 +2,7 @@
 # Dùng:
 #   trun tools/ffmt.t prog.t              # format tại chỗ
 #   trun tools/ffmt.t --check prog.t      # exit 1 nếu chưa chuẩn
+import os
 import fmt
 
 args = argv()
@@ -11,7 +12,7 @@ for a in args:
         check = true
 
 mut bad = 0
-for i in range(1, args.len):
+for i in range(args.len):
     p = args[i]
     if p == "--check":
         continue
@@ -30,4 +31,4 @@ for i in range(1, args.len):
         close(g)
         print("fmt " + p)
 if bad == 1:
-    raise "needs formatting"
+    os.exit(1)

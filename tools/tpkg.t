@@ -392,8 +392,7 @@ fn cmd_build(av):
         print("built " + out)
 
 fn main():
-    raw = argv()
-    a = raw[1:raw.len] if (raw.len > 0 and raw[0].endswith(".tb") or raw.len > 0 and raw[0].endswith(".t")) else raw
+    a = argv()
     if a.len == 0 or a[0] == "-h" or a[0] == "--help":
         print("tpkg - Trinh quan ly goi cho Ngon ngu T (init|install|run|test|build|pack|publish|search|release)")
         return nil

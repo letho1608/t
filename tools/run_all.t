@@ -1,4 +1,4 @@
-# run_all.t — Chạy toàn bộ suite kiểm thử của Ngôn ngữ T (v3.0, thuần T)
+# run_all.t — Chạy toàn bộ suite kiểm thử của Ngôn ngữ T (v7.2, thuần T)
 import os
 import time
 
@@ -11,7 +11,8 @@ SUITES = [
     ["lsp",     "tools/test_lsp.t",    "LSP-ALL-GREEN"],
     ["tpkg",    "tools/test_tpkg.t",   "TPKG-ALL-GREEN"],
     ["jit",     "tools/test_jit.t",    "JIT-ALL-GREEN"],
-    ["tensor",  "tools/test_tensor.t", "TENSOR-ALL-GREEN"]
+    ["tensor",  "tools/test_tensor.t", "TENSOR-ALL-GREEN"],
+    ["cli",     "tools/test_cli.t",    "CLI-ALL-GREEN"]
 ]
 
 T_TESTS = [
@@ -27,7 +28,7 @@ T_TESTS = [
     "tests/test_run_gguf.t", "tests/sqlite_test.t", "tests/base64_test.t",
     "tests/cuda_test.t", "tests/gemm_mt.t", "tests/fusedbwd.t",
     "tests/cublas_test.t", "tests/vulkan_test.t", "tests/jitarm64.t",
-    "tests/v60_test.t", "tests/v70_rust_opt_test.t"
+    "tests/v60_test.t", "tests/v70_rust_opt_test.t", "tests/methods.t"
 ]
 
 fn pad_right(s, w):

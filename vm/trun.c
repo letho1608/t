@@ -20,7 +20,15 @@
 #define TRUN_SEP '/'
 #endif
 
-#define TRUN_VERSION "3.0"
+#define TRUN_VERSION "7.2"
+
+#if defined(_M_ARM64) || defined(__aarch64__)
+#define TRUN_JIT_ARCH "JIT ARM64"
+#elif defined(_M_X64) || defined(__x86_64__)
+#define TRUN_JIT_ARCH "JIT x86-64"
+#else
+#define TRUN_JIT_ARCH "interpreter"
+#endif
 
 static int is_tb_file(const char *path) {
     FILE *f = fopen(path, "rb");

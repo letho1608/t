@@ -3,8 +3,7 @@ import os
 import typecheck
 
 fn main():
-    raw = argv()
-    a = raw[1:raw.len] if (raw.len > 0 and (raw[0].endswith(".t") or raw[0].endswith(".tb"))) else raw
+    a = argv()
     if a.len == 0 or a[0] == "-h" or a[0] == "--help":
         print("Cach dung: trun tools/tcheck.t <file1.t> [file2.t ...]")
         return nil

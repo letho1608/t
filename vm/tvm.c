@@ -2310,6 +2310,136 @@ static void m_str_endswith(TVM *vm, TVal *a, int argc, TVal *r) {
     size_t n = a[0].u.str.n, m = a[1].u.str.n;
     *r = mk_bool(m <= n && memcmp(a[0].u.str.s + n - m, a[1].u.str.s, m) == 0);
 }
+/* ---------- method mở rộng v7.2: str / list / dict ---------- */
+static int is_ws(char c) { return c == ' ' || c == '\t' || c == '\n' || c == '\r'; }
+static void m_str_lstrip(TVM *vm, TVal *a, int argc, TVal *r) {
+    NARG(1);
+    size_t i = 0, n = a[0].u.str.n;
+    while (i < n && is_ws(a[0].u.str.s[i])) i++;
+    *r = mk_str_n(a[0].u.str.s + i, n - i);
+}
+static void m_str_rstrip(TVM *vm, TVal *a, int argc, TVal *r) {
+    NARG(1);
+    size_t j = a[0].u.str.n;
+    while (j > 0 && is_ws(a[0].u.str.s[j - 1])) j--;
+    *r = mk_str_n(a[0].u.str.s, j);
+}
+/* đếm số lần xuất hiện không chồng lấn (khớp str.count của Python) */
+static void m_str_count(TVM *vm, TVal *a, int argc, TVal *r) {
+    NARG(2);
+    if (a[1].t != T_STR) die(vm, "count() str");
+    size_t n = a[0].u.str.n, m = a[1].u.str.n;
+    int64_t c = 0;
+    if (m == 0) { *r = mk_int((int64_t)n + 1); return; }
+    for (size_t i = 0; i + m <= n; ) {
+        if (memcmp(a[0].u.str.s + i, a[1].u.str.s, m) == 0) { c++; i += m; }
+        else i++;
+    }
+    *r = mk_int(c);
+}
+static void m_str_rfind(TVM *vm, TVal *a, int argc, TVal *r) {
+    NARG(2);
+    if (a[1].t != T_STR) die(vm, "rfind() str");
+    size_t n = a[0].u.str.n, m = a[1].u.str.n;
+    if (m > n) { *r = mk_int(-1); return; }
+    for (size_t i = n - m + 1; i > 0; i--)
+        if (memcmp(a[0].u.str.s + i - 1, a[1].u.str.s, m) == 0) { *r = mk_int((int64_t)(i - 1)); return; }
+    *r = mk_int(-1);
+}
+/* kind: 0 digit, 1 alpha, 2 alnum, 3 space — ASCII, chuỗi rỗng là false */
+static void str_is(TVM *vm, TVal *a, int argc, TVal *r, int kind) {
+    NARG(1);
+    size_t n = a[0].u.str.n;
+    int ok = n > 0;
+    for (size_t i = 0; ok && i < n; i++) {
+        char c = a[0].u.str.s[i];
+        int d = c >= '0' && c <= '9';
+        int al = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
+        ok = kind == 0 ? d : kind == 1 ? al : kind == 2 ? (d || al) : is_ws(c);
+    }
+    *r = mk_bool(ok);
+}
+static void m_str_isdigit(TVM *vm, TVal *a, int argc, TVal *r) { str_is(vm, a, argc, r, 0); }
+static void m_str_isalpha(TVM *vm, TVal *a, int argc, TVal *r) { str_is(vm, a, argc, r, 1); }
+static void m_str_isalnum(TVM *vm, TVal *a, int argc, TVal *r) { str_is(vm, a, argc, r, 2); }
+static void m_str_isspace(TVM *vm, TVal *a, int argc, TVal *r) { str_is(vm, a, argc, r, 3); }
+static void m_list_remove(TVM *vm, TVal *a, int argc, TVal *r) {
+    NARG(2);
+    TList *l = a[0].u.list;
+    for (size_t i = 0; i < l->len; i++) {
+        if (tval_eq(&l->items[i], &a[1])) {
+            TVal old = l->items[i];
+            memmove(&l->items[i], &l->items[i + 1], (l->len - i - 1) * sizeof(TVal));
+            l->len--;
+            tval_free(&old);
+            r->t = T_NIL;
+            return;
+        }
+    }
+    die(vm, "remove: not found");
+}
+static void m_list_reverse(TVM *vm, TVal *a, int argc, TVal *r) {
+    NARG(1);
+    TList *l = a[0].u.list;
+    for (size_t i = 0, j = l->len; i + 1 < j; i++, j--) {
+        TVal t = l->items[i]; l->items[i] = l->items[j - 1]; l->items[j - 1] = t;
+    }
+    r->t = T_NIL;
+}
+static void m_list_count(TVM *vm, TVal *a, int argc, TVal *r) {
+    NARG(2);
+    TList *l = a[0].u.list;
+    int64_t c = 0;
+    for (size_t i = 0; i < l->len; i++) if (tval_eq(&l->items[i], &a[1])) c++;
+    *r = mk_int(c);
+}
+static void m_list_copy(TVM *vm, TVal *a, int argc, TVal *r) {
+    NARG(1);
+    TList *s = a[0].u.list, *l = list_new(s->len ? s->len : 1);
+    for (size_t i = 0; i < s->len; i++) { TVal e = s->items[i]; tval_retain(&e); list_push(l, e); }
+    r->t = T_LIST; r->u.list = l;
+}
+/* xs.sort([key]) — sắp tại chỗ như sort(xs[, key]) nhưng trả nil */
+static void m_list_sort(TVM *vm, TVal *a, int argc, TVal *r) {
+    TVal tmp;
+    n_sort(vm, a, argc, &tmp);
+    tval_free(&tmp);
+    r->t = T_NIL;
+}
+static void m_dict_pop(TVM *vm, TVal *a, int argc, TVal *r) {
+    if (argc < 2 || argc > 3) die(vm, "arity");
+    int i = dict_find(a[0].u.dict, &a[1]);
+    if (i < 0) {
+        if (argc == 3) { *r = a[2]; tval_retain(r); return; }
+        m_remove(vm, a, 2, r);      /* báo lỗi "key ... missing" thống nhất */
+        return;
+    }
+    *r = a[0].u.dict->vals[i];
+    tval_retain(r);
+    dict_del_at(a[0].u.dict, (size_t)i);
+}
+static void m_dict_update(TVM *vm, TVal *a, int argc, TVal *r) {
+    NARG(2);
+    if (a[1].t != T_DICT || a[1].u.dict->kind != DK_DICT) die(vm, "update() dict");
+    TDict *o = a[1].u.dict;
+    size_t n = o->len;              /* d.update(d) an toàn: không thêm khoá mới */
+    for (size_t i = 0; i < n; i++) {
+        TVal k = o->keys[i], v = o->vals[i];
+        tval_retain(&k); tval_retain(&v);
+        dict_set(a[0].u.dict, k, v);
+    }
+    r->t = T_NIL;
+}
+static void m_dict_copy(TVM *vm, TVal *a, int argc, TVal *r) {
+    NARG(1);
+    TDict *s = a[0].u.dict, *d = dict_new();
+    for (size_t i = 0; i < s->len; i++) {
+        TVal k = s->keys[i], v = s->vals[i];
+        tval_retain(&k); tval_retain(&v);
+        dict_set(d, k, v);
+    }
+    r->t = T_DICT; r->u.dict = d;
+}
 /* a in b (khớp t_in của t.py) */
 static int val_in(TVM *vm, TVal *a, TVal *b) {
     if (b->t == T_STR) {
@@ -2350,6 +2480,14 @@ static TNativeFn builtin_method(const TVal *o, const char *nb) {
         if (!strcmp(nb, "replace")) return m_str_replace;
         if (!strcmp(nb, "startswith")) return m_str_startswith;
         if (!strcmp(nb, "endswith")) return m_str_endswith;
+        if (!strcmp(nb, "lstrip")) return m_str_lstrip;
+        if (!strcmp(nb, "rstrip")) return m_str_rstrip;
+        if (!strcmp(nb, "count")) return m_str_count;
+        if (!strcmp(nb, "rfind")) return m_str_rfind;
+        if (!strcmp(nb, "isdigit")) return m_str_isdigit;
+        if (!strcmp(nb, "isalpha")) return m_str_isalpha;
+        if (!strcmp(nb, "isalnum")) return m_str_isalnum;
+        if (!strcmp(nb, "isspace")) return m_str_isspace;
     } else if (o->t == T_LIST) {
         if (!strcmp(nb, "append")) return m_list_append;
         if (!strcmp(nb, "pop")) return m_list_pop;
@@ -2358,6 +2496,11 @@ static TNativeFn builtin_method(const TVal *o, const char *nb) {
         if (!strcmp(nb, "insert")) return m_list_insert;
         if (!strcmp(nb, "extend")) return m_list_extend;
         if (!strcmp(nb, "index")) return m_list_index;
+        if (!strcmp(nb, "remove")) return m_list_remove;
+        if (!strcmp(nb, "reverse")) return m_list_reverse;
+        if (!strcmp(nb, "count")) return m_list_count;
+        if (!strcmp(nb, "copy")) return m_list_copy;
+        if (!strcmp(nb, "sort")) return m_list_sort;
     } else if (o->t == T_DICT && o->u.dict->kind == DK_DICT) {
         if (!strcmp(nb, "keys")) return m_dict_keys;
         if (!strcmp(nb, "values")) return m_dict_values;
@@ -2365,6 +2508,9 @@ static TNativeFn builtin_method(const TVal *o, const char *nb) {
         if (!strcmp(nb, "items")) return m_dict_items;
         if (!strcmp(nb, "has")) return m_has;
         if (!strcmp(nb, "remove")) return m_remove;
+        if (!strcmp(nb, "pop")) return m_dict_pop;
+        if (!strcmp(nb, "update")) return m_dict_update;
+        if (!strcmp(nb, "copy")) return m_dict_copy;
     } else if (o->t == T_DICT && o->u.dict->kind == DK_SET) {
         if (!strcmp(nb, "add")) return m_set_add;
         if (!strcmp(nb, "has")) return m_has;
