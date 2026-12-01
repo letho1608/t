@@ -99,6 +99,8 @@ fn env_get(env, name):
         e = e["up"]
     if name == "set" or name == "input" or name == "__struct" or name == "__new" or name == "load":
         return {"__bltin__": name}
+    if parse2.is_bltin_name(name):
+        return {"__bltin__": name}
     sb = soft_bltin(name)
     if sb != nil:
         return sb
@@ -1270,7 +1272,8 @@ fn do_call(f, args, mods):
             r["menv"] = m["env"]
             r["keys"] = ks
             return r
-        raise_err("bad bltin value")
+        # builtin từ khoá dùng như giá trị (map(len, xs)): gọi như bltin thường
+        return eval_bltin(b, args, mods)
     if is_module(f):
         raise_err("module not callable")
     return call_host(f, args)

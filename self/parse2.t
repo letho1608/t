@@ -492,6 +492,63 @@ fn merge_pending():
             PEND[PEND.len - 1].append(d)
     return nil
 
+# a, b = xs / a, *rest, z = xs / a, b = b, a  -> phân rã qua biến tạm $uN
+# (vế phải có dấu phẩy được gom thành list trước khi gán nên hoán đổi đúng)
+fn try_unpack(st):
+    toks = st[0]
+    mut k = st[1]
+    mut names = []
+    mut star = -1
+    mut go = true
+    while go:
+        if is_op(toks[k], "*") and star < 0:
+            star = names.len
+            k = k + 1
+        if toks[k][0] != "NAME":
+            return nil
+        names.append(toks[k][1])
+        k = k + 1
+        if is_op(toks[k], ","):
+            k = k + 1
+        elif is_op(toks[k], "="):
+            go = false
+        else:
+            return nil
+    if names.len < 2 and star < 0:
+        return nil
+    st[1] = k + 1
+    mut rhs = [parse_expr(st)]
+    while is_op(st[0][st[1]], ","):
+        st[1] = st[1] + 1
+        rhs.append(parse_expr(st))
+    src = rhs[0] if rhs.len == 1 else ["list", rhs]
+    tmp = gensym("u")
+    n = names.len
+    lenx = ["bltin", "len", [["var", tmp]]]
+    mut bad = nil
+    mut msg = ""
+    if star < 0:
+        bad = ["bin", "!=", lenx, ["num", str(n)]]
+        msg = "unpack: expected " + str(n) + " values"
+    else:
+        bad = ["bin", "<", lenx, ["num", str(n - 1)]]
+        msg = "unpack: expected at least " + str(n - 1) + " values"
+    mut out = [["decl", "let", tmp, src], ["if", bad, [["raise", ["str", msg]]], nil]]
+    mut i = 0
+    while i < n:
+        mut v = nil
+        if star < 0 or i < star:
+            v = ["idx", ["var", tmp], ["num", str(i)]]
+        elif i == star:
+            after = n - 1 - star
+            hi = nil if after == 0 else ["un", "-", ["num", str(after)]]
+            v = ["slice", ["var", tmp], ["num", str(star)], hi, nil]
+        else:
+            v = ["idx", ["var", tmp], ["un", "-", ["num", str(n - i)]]]
+        out.append(["assign", ["var", names[i]], v])
+        i = i + 1
+    return ["multi", out]
+
 # for a in xs / for a, b in xs (-> for $pN in xs: mut a = $pN[0] ...)
 fn make_for(vs, it, body):
     if vs.len == 1:
@@ -928,8 +985,19 @@ fn parse_stmt0(st):
                 if st[0][st[1]][0] == "NAME" or st[0][st[1]][0] == "STR":
                     nm = st[0][st[1]][1]
                     st[1] = st[1] + 1
+                # except [pat] as e:  ->  mut e = err ở đầu handler
+                mut as_nm = nil
+                if is_kw(st[0][st[1]], "as"):
+                    st[1] = st[1] + 1
+                    as_nm = eat_name(st)
                 eat_op(st, ":")
-                hs.append([nm, parse_suite(st)])
+                mut hb = parse_suite(st)
+                if as_nm != nil:
+                    mut hb2 = [["decl", "mut", as_nm, ["var", "err"]]]
+                    for x in hb:
+                        hb2.append(x)
+                    hb = hb2
+                hs.append([nm, hb])
             if is_kw(st[0][st[1]], "finally"):
                 st[1] = st[1] + 1
                 eat_op(st, ":")
@@ -992,6 +1060,10 @@ fn parse_stmt0(st):
                         a.append(parse_expr(st))
                 eat_op(st, ")")
                 return ["print", a]
+    if st[0][st[1]][0] == "NAME" or is_op(st[0][st[1]], "*"):
+        u = try_unpack(st)
+        if u != nil:
+            return u
     e = parse_expr(st)
     a = st[0][st[1]]
     if a[0] == "OP" and (a[1] == "=" or a[1] == "+=" or a[1] == "-=" or a[1] == "*=" or a[1] == "/=" or a[1] == "//=" or a[1] == "%=" or a[1] == "&=" or a[1] == "|=" or a[1] == "^=" or a[1] == "<<=" or a[1] == ">>="):
@@ -1043,6 +1115,11 @@ fn parse_expr(st):
 fn is_bol(t):
     return t.len > 3 and t[3] == true
 
+# toán tử hai ngôi / hậu tố chỉ nối tiếp khi KHÔNG đứng đầu dòng logic:
+# `x = 5` rồi dòng `-3` là hai câu lệnh, không phải `x = 5 - 3`
+fn is_binop(t, v):
+    return is_op(t, v) and not is_bol(t)
+
 fn parse_or(st):
     e = parse_and(st)
     while is_kw(st[0][st[1]], "or"):
@@ -1064,7 +1141,7 @@ fn parse_not(st):
     return parse_cmp(st)
 
 fn is_cmp_op(t):
-    return t[0] == "OP" and (t[1] == "==" or t[1] == "!=" or t[1] == "<" or t[1] == ">" or t[1] == "<=" or t[1] == ">=")
+    return not is_bol(t) and t[0] == "OP" and (t[1] == "==" or t[1] == "!=" or t[1] == "<" or t[1] == ">" or t[1] == "<=" or t[1] == ">=")
 
 # toán hạng giữa của chuỗi so sánh được tính 2 lần khi khử thành and,
 # nên chỉ nhận biểu thức không có tác dụng phụ
@@ -1111,28 +1188,28 @@ fn parse_cmp(st):
 
 fn parse_bitor(st):
     e = parse_bitxor(st)
-    while is_op(st[0][st[1]], "|"):
+    while is_binop(st[0][st[1]], "|"):
         st[1] = st[1] + 1
         e = ["bin", "|", e, parse_bitxor(st)]
     return e
 
 fn parse_bitxor(st):
     e = parse_bitand(st)
-    while is_op(st[0][st[1]], "^"):
+    while is_binop(st[0][st[1]], "^"):
         st[1] = st[1] + 1
         e = ["bin", "^", e, parse_bitand(st)]
     return e
 
 fn parse_bitand(st):
     e = parse_shift(st)
-    while is_op(st[0][st[1]], "&"):
+    while is_binop(st[0][st[1]], "&"):
         st[1] = st[1] + 1
         e = ["bin", "&", e, parse_shift(st)]
     return e
 
 fn parse_shift(st):
     e = parse_add(st)
-    while is_op(st[0][st[1]], "<<") or is_op(st[0][st[1]], ">>"):
+    while is_binop(st[0][st[1]], "<<") or is_binop(st[0][st[1]], ">>"):
         op = st[0][st[1]][1]
         st[1] = st[1] + 1
         e = ["bin", op, e, parse_add(st)]
@@ -1140,7 +1217,7 @@ fn parse_shift(st):
 
 fn parse_add(st):
     e = parse_mul(st)
-    while is_op(st[0][st[1]], "+") or is_op(st[0][st[1]], "-"):
+    while is_binop(st[0][st[1]], "+") or is_binop(st[0][st[1]], "-"):
         op = st[0][st[1]][1]
         st[1] = st[1] + 1
         e = ["bin", op, e, parse_mul(st)]
@@ -1149,7 +1226,7 @@ fn parse_add(st):
 fn parse_mul(st):
     e = parse_un(st)
     # @ cùng mức với * / % (như Python): X @ W + b == (X @ W) + b
-    while is_op(st[0][st[1]], "*") or is_op(st[0][st[1]], "/") or is_op(st[0][st[1]], "//") or is_op(st[0][st[1]], "%") or is_op(st[0][st[1]], "@"):
+    while is_binop(st[0][st[1]], "*") or is_binop(st[0][st[1]], "/") or is_binop(st[0][st[1]], "//") or is_binop(st[0][st[1]], "%") or is_binop(st[0][st[1]], "@"):
         op = st[0][st[1]][1]
         st[1] = st[1] + 1
         e = mk_bin(op, e, parse_un(st))
@@ -1173,7 +1250,7 @@ fn parse_un(st):
 
 fn parse_pow(st):
     e = parse_post(st)
-    if is_op(st[0][st[1]], "**"):
+    if is_binop(st[0][st[1]], "**"):
         st[1] = st[1] + 1
         e = ["bin", "**", e, parse_pow(st)]
     return e
@@ -1182,7 +1259,7 @@ fn parse_post(st):
     e = parse_atom(st)
     mut go = true
     while go:
-        if is_op(st[0][st[1]], "("):
+        if is_binop(st[0][st[1]], "("):
             st[1] = st[1] + 1
             mut a = []
             if not is_op(st[0][st[1]], ")"):
@@ -1192,7 +1269,7 @@ fn parse_post(st):
                     a.append(parse_expr(st))
             eat_op(st, ")")
             e = ["call", e, a]
-        elif is_op(st[0][st[1]], "[") and comma_ahead(st, st[1] + 1):
+        elif is_binop(st[0][st[1]], "[") and comma_ahead(st, st[1] + 1):
             # t[i, j] / t[:, j]: chỉ số nhiều trục -> t[[i, j]] (":" riêng = nil)
             st[1] = st[1] + 1
             mut items = []
@@ -1205,7 +1282,7 @@ fn parse_post(st):
                     more = false
             eat_op(st, "]")
             e = ["idx", e, ["list", items]]
-        elif is_op(st[0][st[1]], "["):
+        elif is_binop(st[0][st[1]], "["):
             st[1] = st[1] + 1
             mut lo = nil
             mut hi = nil
@@ -1230,12 +1307,12 @@ fn parse_post(st):
             else:
                 eat_op(st, "]")
                 e = ["idx", e, lo]
-        elif is_op(st[0][st[1]], "."):
+        elif is_binop(st[0][st[1]], "."):
             st[1] = st[1] + 1
             f = st[0][st[1]][1]
             st[1] = st[1] + 1
             e = ["attr", e, f]
-        elif is_op(st[0][st[1]], "?"):
+        elif is_binop(st[0][st[1]], "?"):
             st[1] = st[1] + 1
             qv = gensym("q")
             qt = gensym("qt")
@@ -1344,6 +1421,9 @@ fn parse_atom(st):
         return ["tensor", e]
     if t[0] == "KW" and is_bltin_name(t[1]):
         st[1] = st[1] + 1
+        if not is_op(st[0][st[1]], "("):
+            # builtin dùng như giá trị: map(len, xs), sorted(ws, len)
+            return ["var", t[1]]
         eat_op(st, "(")
         mut a = []
         if not is_op(st[0][st[1]], ")"):

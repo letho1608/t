@@ -20,7 +20,7 @@
 #define TRUN_SEP '/'
 #endif
 
-#define TRUN_VERSION "7.3"
+#define TRUN_VERSION "7.4"
 
 #if defined(_M_ARM64) || defined(__aarch64__)
 #define TRUN_JIT_ARCH "JIT ARM64"

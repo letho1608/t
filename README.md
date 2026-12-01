@@ -5,11 +5,11 @@
 **A self-hosted programming language featuring native multi-dimensional tensors, dual x86-64 and ARM64 JIT compilers, and an integrated autograd engine.**
 
 [![CI](https://github.com/letho1608/t/actions/workflows/ci.yml/badge.svg)](https://github.com/letho1608/t/actions/workflows/ci.yml)
-[![Version](https://img.shields.io/badge/version-v7.3-blue.svg)](https://github.com/letho1608/t)
+[![Version](https://img.shields.io/badge/version-v7.4-blue.svg)](https://github.com/letho1608/t)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Arch](https://img.shields.io/badge/arch-x86--64%20%7C%20ARM64-brightgreen.svg)](#)
 [![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS-lightgrey.svg)](#)
-[![Tests](https://img.shields.io/badge/tests-55%2F55%20ALL--GREEN-success.svg)](#)
+[![Tests](https://img.shields.io/badge/tests-56%2F56%20ALL--GREEN-success.svg)](#)
 [![Self-Hosted](https://img.shields.io/badge/self--hosted-100%25%20pure%20.t-orange.svg)](#)
 
 [Quick Start](#quick-start) • [Installation and Building](#installation-and-building) • [Showcase](#showcase) • [Architecture](#architecture) • [Examples](#examples) • [Contributing](CONTRIBUTING.md) • [License](#license)
@@ -107,7 +107,7 @@ To run the complete test suite:
 ./trun tools/run_all.t
 ```
 
-All 55 subsystem test suites must report `[PASS]` and conclude with an `ALL-GREEN` status.
+All 56 subsystem test suites must report `[PASS]` and conclude with an `ALL-GREEN` status.
 
 ---
 

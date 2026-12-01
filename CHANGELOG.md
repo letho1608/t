@@ -5,6 +5,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ---
 
+## [7.4.0] - 2026-12-02
+
+### Added
+- **Destructuring Assignment**: `a, b = xs`, starred targets (`first, *rest = xs`, `h, *mid, t = xs`), and comma-separated right-hand sides (`a, b = b, a` swaps). A length mismatch raises `unpack: expected N values`.
+- **Exception Binding**: `except as e:` and `except "pattern" as e:` bind the error message to a name, in addition to the implicit `err` variable.
+- **Builtins as Values**: Keyword builtins such as `len`, `abs`, `str`, and `int` can be passed as values, for example `map(len, xs)`, `sorted(words, len)`, and `f = abs`.
+
+### Fixed
+- **Statement Boundaries**: A line that starts with an operator (`-`, `+`, `*`, `[`, `(`, ...) now begins a new statement instead of continuing the expression on the previous line. Previously `x = 5` followed by a line `-3` parsed as `x = 5 - 3`. Lines inside brackets still join as before.
+
+---
+
 ## [7.3.0] - 2026-12-02
 
 ### Added
