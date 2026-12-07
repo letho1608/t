@@ -12,7 +12,9 @@
 [![Tests](https://img.shields.io/badge/tests-56%2F56%20ALL--GREEN-success.svg)](#)
 [![Self-Hosted](https://img.shields.io/badge/self--hosted-100%25%20pure%20.t-orange.svg)](#)
 
-[Quick Start](#quick-start) • [Installation and Building](#installation-and-building) • [Showcase](#showcase) • [Architecture](#architecture) • [Examples](#examples) • [Contributing](CONTRIBUTING.md) • [License](#license)
+**English** | [Tiếng Việt](README.vi.md)
+
+[Quick Start](#quick-start) • [Benchmarks](#benchmarks) • [Installation and Building](#installation-and-building) • [Showcase](#showcase) • [Architecture](#architecture) • [Examples](#examples) • [Contributing](CONTRIBUTING.md) • [License](#license)
 
 </div>
 
@@ -49,6 +51,38 @@ print("Weight gradients:", weights.grad)
 ```
 
 For more language samples—including structs, async networking, parallel reductions, and LLM Transformer inference—explore the [`examples/`](examples/) directory.
+
+---
+
+## Benchmarks
+
+Measured with [`bench/bench.t`](bench/bench.t) comparing **T v7.4** (`trun` Bytecode VM + x86-64 JIT) against **CPython 3.10.8** on an Intel Core i5-1135G7 @ 2.40 GHz (Windows x86-64, best of 3 runs, output verified identical across all cases):
+
+| Benchmark | CPython 3.10.8 (ms) | T v7.4 VM + JIT (ms) | Speedup |
+|---|---:|---:|---:|
+| Recursive `fib(35)` | 272.2 | 16.3 | **16.65x** |
+| 10M Loop (top-level) | 447.6 | 29.2 | **15.31x** |
+| 10M Loop (function) | 738.8 | 38.8 | **19.06x** |
+| Mandelbrot 200×200 | 373.2 | 32.6 | **11.44x** |
+| Sieve of Eratosthenes 100k × 10 | 466.4 | 96.7 | **4.82x** |
+| Dict 100k string keys | 170.7 | 28.6 | **5.96x** |
+| Method dispatch (2M `Vec.step`) | 180.7 | 23.3 | **7.75x** |
+| Matrix multiplication 150×150 | 2,074.8 | 20.8 | **99.84x** |
+| MLP Neural Net (2→16→1 XOR) | 831.6 | 250.8 | **3.32x** |
+| **Geometric Mean** | — | — | **11.70x** |
+| **Arithmetic Mean** | — | — | **20.46x** |
+
+To reproduce these results locally:
+
+```bash
+# Windows
+.\trun.exe bench\bench.t
+
+# Linux / macOS
+./trun bench/bench.t
+```
+
+Additional native/AOT comparison scripts are available in [`bench/`](bench/) (such as [`bench/rust_vs_t.t`](bench/rust_vs_t.t) and [`bench/ai_vs_ag.t`](bench/ai_vs_ag.t)).
 
 ---
 
