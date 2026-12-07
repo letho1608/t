@@ -12,7 +12,9 @@ SUITES = [
     ["tpkg",    "tools/test_tpkg.t",   "TPKG-ALL-GREEN"],
     ["jit",     "tools/test_jit.t",    "JIT-ALL-GREEN"],
     ["tensor",  "tools/test_tensor.t", "TENSOR-ALL-GREEN"],
-    ["cli",     "tools/test_cli.t",    "CLI-ALL-GREEN"]
+    ["cli",     "tools/test_cli.t",    "CLI-ALL-GREEN"],
+    ["fail",    "tools/run_fail_tests.t", "FAIL-TESTS-ALL-GREEN"],
+    ["tools",   "tools/test_new_tools.t", "NEW-TOOLS-ALL-GREEN"]
 ]
 
 T_TESTS = [

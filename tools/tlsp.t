@@ -47,13 +47,22 @@ BUILTIN_DOCS = {
     "hex": ["hex(n) -> str", "Chuỗi thập lục phân có tiền tố 0x."],
     "bin": ["bin(n) -> str", "Chuỗi nhị phân có tiền tố 0b."],
     "oct": ["oct(n) -> str", "Chuỗi bát phân có tiền tố 0o."],
-    "format": ["format(v[, spec]) -> str", "Định dạng theo spec kiểu Python: [[fill]align][sign][#][0][width][,][.prec][type]; f\"{x:spec}\" dùng hàm này."]
+    "format": ["format(v[, spec]) -> str", "Định dạng theo spec kiểu Python: [[fill]align][sign][#][0][width][,][.prec][type]; f\"{x:spec}\" dùng hàm này."],
+    "any": ["any(xs) -> bool", "Trả về true nếu có ít nhất một phần tử đúng."],
+    "all": ["all(xs) -> bool", "Trả về true nếu mọi phần tử đều đúng."],
+    "map": ["map(f, xs) -> list", "Áp dụng hàm f lên từng phần tử của xs."],
+    "filter": ["filter(f, xs) -> list", "Lọc các phần tử thỏa mãn f(x)."],
+    "zip": ["zip(a, b) -> list", "Ghép cặp các phần tử tương ứng của hai danh sách."],
+    "enumerate": ["enumerate(xs) -> list", "Trả về danh sách cặp [index, item]."],
+    "reversed": ["reversed(xs) -> list", "Trả về bản sao đảo ngược của xs."],
+    "sort": ["sort(xs[, key]) -> list", "Sắp xếp danh sách theo thứ tự tăng dần."]
 }
 
 KEYWORDS = [
     "fn", "let", "mut", "return", "if", "elif", "else", "while", "for", "in",
     "break", "continue", "switch", "case", "default", "struct", "import", "from", "as",
-    "try", "except", "raise", "assert", "and", "or", "not", "true", "false", "nil"
+    "try", "except", "finally", "raise", "assert", "with", "yield", "trait", "async", "await",
+    "and", "or", "not", "true", "false", "nil"
 ]
 
 fn is_id_ch(c):

@@ -391,10 +391,67 @@ fn cmd_build(av):
             die(r["err"])
         print("built " + out)
 
+fn collect_pkg_sources(dir_path, prefix):
+    mut out = []
+    entries = os.listdir(dir_path)
+    entries.sort()
+    for e in entries:
+        if e.startswith(".") or e == "tpkgs" or e == "dist" or e == "build":
+            continue
+        full = path.join(dir_path, e)
+        rel = e if prefix == "" else (prefix + "/" + e)
+        if os.isdir(full):
+            sub = collect_pkg_sources(full, rel)
+            for s in sub:
+                out.append(s)
+        elif e.endswith(".t") or e == MANIFEST:
+            out.append(rel)
+    return out
+
+fn cmd_lock(av):
+    lock_out = av[0] if av.len > 0 else "tpkg.lock"
+    files = collect_pkg_sources(".", "")
+    mut hashes = {}
+    mut digest_lines = []
+    for rel in files:
+        h = os.sha256_file(rel)
+        hashes[rel] = h
+        digest_lines.append(rel + ":" + h)
+    overall = os.sha256("\n".join(digest_lines))
+    data = {"schema": "tpkg-lock/v1", "digest": overall, "files": hashes}
+    save_json(lock_out, data)
+    print("locked " + str(files.len) + " file(s) -> " + lock_out + " (sha256:" + overall[0:12] + ")")
+
+fn cmd_verify(av):
+    lock_in = av[0] if av.len > 0 else "tpkg.lock"
+    data = load_json(lock_in)
+    recorded = data["files"]
+    mut keys_list = recorded.keys()
+    keys_list.sort()
+    mut drifts = 0
+    mut digest_lines = []
+    for rel in keys_list:
+        want = recorded[rel]
+        if not os.exists(rel):
+            os.stderr_write("tpkg verify: missing file " + rel + "\n")
+            drifts = drifts + 1
+            continue
+        got = os.sha256_file(rel)
+        if got != want:
+            os.stderr_write("tpkg verify: sha256 drift in " + rel + " (expected " + want[0:12] + ", got " + got[0:12] + ")\n")
+            drifts = drifts + 1
+        digest_lines.append(rel + ":" + got)
+    if drifts > 0:
+        die("verification failed with " + str(drifts) + " drift(s)")
+    overall = os.sha256("\n".join(digest_lines))
+    if data.has("digest") and overall != data["digest"]:
+        die("lockfile root digest mismatch")
+    print("[OK] " + lock_in + " verified (" + str(keys_list.len) + " files, sha256:" + overall[0:12] + ")")
+
 fn main():
     a = argv()
     if a.len == 0 or a[0] == "-h" or a[0] == "--help":
-        print("tpkg - Trinh quan ly goi cho Ngon ngu T (init|install|run|test|build|pack|publish|search|release)")
+        print("tpkg - Trinh quan ly goi cho Ngon ngu T (init|install|run|test|build|pack|publish|search|release|lock|verify)")
         return nil
     cmd = a[0]
     rest = a[1:a.len]
@@ -416,6 +473,10 @@ fn main():
         cmd_build(rest)
     elif cmd == "release":
         cmd_release(rest)
+    elif cmd == "lock":
+        cmd_lock(rest)
+    elif cmd == "verify":
+        cmd_verify(rest)
     else:
         die("lenh khong ro '" + cmd + "'")
 

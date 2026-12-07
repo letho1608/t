@@ -9,12 +9,12 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Arch](https://img.shields.io/badge/arch-x86--64%20%7C%20ARM64-brightgreen.svg)](#)
 [![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS-lightgrey.svg)](#)
-[![Tests](https://img.shields.io/badge/tests-56%2F56%20ALL--GREEN-success.svg)](#)
+[![Tests](https://img.shields.io/badge/tests-58%2F58%20ALL--GREEN-success.svg)](#)
 [![Self-Hosted](https://img.shields.io/badge/self--hosted-100%25%20pure%20.t-orange.svg)](#)
 
 [English](README.md) | **Tiếng Việt**
 
-[Bắt đầu nhanh](#bắt-đầu-nhanh) • [Benchmark](#benchmark) • [Cài đặt & Biên dịch](#cài-đặt-và-biên-dịch) • [Ví dụ tiêu biểu](#ví-dụ-tiêu-biểu) • [Kiến trúc](#kiến-trúc) • [Thư mục ví dụ](#thư-mục-ví-dụ) • [Đóng góp](CONTRIBUTING.md) • [Giấy phép](#giấy-phép)
+[Bắt đầu nhanh](#bắt-đầu-nhanh) • [Đặc tả (SPEC)](SPEC.md) • [API Thư viện chuẩn](docs/STDLIB.md) • [Benchmark](#benchmark) • [Ví dụ](#thư-mục-ví-dụ) • [Công cụ](#công-cụ-phát-triển) • [Đóng góp](CONTRIBUTING.md) • [Giấy phép](#giấy-phép)
 
 </div>
 
@@ -82,7 +82,17 @@ Chạy lại bộ benchmark trên máy của bạn:
 ./trun bench/bench.t
 ```
 
-Các kịch bản so sánh hiệu năng bổ sung (như đối đầu AOT/native với Rust/C) nằm trong thư mục [`bench/`](bench/) (ví dụ [`bench/rust_vs_t.t`](bench/rust_vs_t.t) và [`bench/ai_vs_ag.t`](bench/ai_vs_ag.t)).
+Ngoài ra, khi chạy [`bench/rust_vs_t.t`](bench/rust_vs_t.t) đối đầu trực tiếp với **Native C `-O2`** (baseline tương đương Rust/C native) trên cùng máy Intel Core i5-1135G7:
+
+| Bài đo Hệ thống / Native | T v7.4 | Native C `-O2` | So sánh |
+|---|---:|---:|---:|
+| Nhân ma trận GEMM (192×192 × 20) | **41.1 ms** | 80.7 ms | **1.96x** |
+| Mô phỏng Struct `#[repr(C)]` (100k × 200) | **16.0 ms** | 18.5 ms | **1.16x** |
+| Collatz AOT đơn luồng (300k × 5) | **433.6 ms** | 384.2 ms | **0.89x** |
+| Collatz Thread Pool 4 luồng vs 1 luồng Native | **139.6 ms** | 384.2 ms | **2.75x** |
+| Sắp xếp 500k `i64` (LSD Radix vs `qsort`) | **13.7 ms** | 72.5 ms | **5.28x** |
+| Fused Map-Filter-Sum (1M `i64` × 20) | **16.3 ms** | 17.7 ms | **1.08x** |
+| Tra cứu Fibonacci `IntMap` 500k phần tử | **2.0 ms** | — | 0 boxing overhead |
 
 ---
 
@@ -141,7 +151,7 @@ Kịch bản biên dịch sẽ tạo máy ảo C (`trun` / `trun.exe`), dùng n�
 ./trun tools/run_all.t
 ```
 
-Toàn bộ 56 bộ kiểm thử thành phần cần báo `[PASS]` và kết thúc với trạng thái `ALL-GREEN`.
+Toàn bộ 58 bộ kiểm thử thành phần và kiểm thử tiêu cực cần báo `[PASS]` và kết thúc với trạng thái `ALL-GREEN`.
 
 ---
 
@@ -166,6 +176,11 @@ Thư mục [`examples/`](examples/) chứa các chương trình hoàn chỉnh c�
 - [`data_pipeline.t`](examples/data_pipeline.t): Luồng xử lý dữ liệu đọc CSV, lọc regex, tổng hợp thống kê và xuất JSON.
 - [`raytracer_ascii.t`](examples/raytracer_ascii.t): Trình dò tia 3D (raytracer) kết xuất hình cầu đổ bóng bằng ký tự ASCII trên terminal.
 - [`llm_inference.t`](examples/llm_inference.t): Suy luận Transformer tự hồi quy với RMSNorm, RoPE, KV-Cache, GQA và SwiGLU.
+- [`particle_sim_cstruct.t`](examples/particle_sim_cstruct.t): Mô phỏng 50,000 hạt dùng mảng struct `#[repr(C)]` không sao chép và SIMD `axpy_f64`.
+- [`parallel_compute.t`](examples/parallel_compute.t): Thread pool 4 luồng, `VecI64` LSD Radix Sort, fused iterator và Fibonacci `IntMap`.
+- [`systems_result_pipeline.t`](examples/systems_result_pipeline.t): Pipeline xử lý dữ liệu an toàn dùng `Result<T, E>`, `Option<T>`, toán tử `?` và `except as e`.
+- [`aot_native_accel.t`](examples/aot_native_accel.t): Biên dịch nóng AOT sang mã C99 native và so sánh trực tiếp với VM + JIT.
+- [`signal_fft_tensor.t`](examples/signal_fft_tensor.t): Phân tích phổ tần số DFT bằng tensor đa chiều nguyên bản và phép nhân ma trận `@`.
 
 Chạy một ví dụ bất kỳ:
 
@@ -185,8 +200,13 @@ Kho mã nguồn đi kèm bộ công cụ phát triển đầy đủ viết bằn
 - **Trình gỡ lỗi tương tác** (`trun -d app.tb`): Gỡ lỗi từng bước, đặt điểm dừng, xem ngăn xếp và mã disassembly.
 - **Kiểm tra kiểu & quyền sở hữu tĩnh** (`tools/tcheck.t`): Kiểm tra chú thích kiểu và ràng buộc vòng đời bộ nhớ.
 - **Định dạng mã nguồn** (`tools/ffmt.t`): Định dạng mã nguồn chuẩn hóa 4 dấu cách thụt lề.
-- **Language Server** (`tools/tlsp.t`): Triển khai LSP hỗ trợ báo lỗi, gợi ý hoàn thành mã, nhảy tới định nghĩa và đổi tên biểu tượng.
-- **Trình quản lý gói** (`tools/tpkg.t`): Hỗ trợ khởi tạo dự án, đóng gói và chạy kiểm thử.
+- **Linter tĩnh** (`tools/tlint.t`): Kiểm tra cú pháp, thụt lề, khoảng trắng thừa, code chết và biến che tên builtin (`--check`, `--fix`, `--json`).
+- **Trình sinh tài liệu API** (`tools/tdoc.t`): Trích xuất comment tài liệu và chữ ký hàm ra Markdown (sinh sẵn [`docs/STDLIB.md`](docs/STDLIB.md)).
+- **Công cụ Benchmark thống kê** (`tools/tbench.t`): Đo micro-benchmark có warmup, thống kê median/p95, lưu baseline JSON và phát hiện tụt hiệu năng.
+- **Differential Fuzzer** (`tools/tfuzz.t`): Tự sinh ngẫu nhiên chương trình T hợp lệ và đối chiếu kết quả từng byte giữa VM + JIT và Self-hosted Evaluator.
+- **Profiler hiệu năng** (`tools/tprof.t`): Đo tách bạch thời gian biên dịch, kích thước bytecode và thời gian chạy cold/warm (`--json`).
+- **Language Server** (`tools/tlsp.t`): Triển khai LSP hỗ trợ báo lỗi, gợi ý hoàn thành mã, tài liệu hover, nhảy tới định nghĩa và đổi tên biểu tượng.
+- **Trình quản lý gói** (`tools/tpkg.t`): Hỗ trợ khởi tạo dự án, đóng gói, khóa phiên bản SHA-256 (`lock` / `verify`) và chạy kiểm thử.
 - **Tiện ích mở rộng VS Code** (`editors/vscode/`): Tô màu cú pháp và tích hợp LSP cho Visual Studio Code.
 
 ---

@@ -9,12 +9,12 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Arch](https://img.shields.io/badge/arch-x86--64%20%7C%20ARM64-brightgreen.svg)](#)
 [![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS-lightgrey.svg)](#)
-[![Tests](https://img.shields.io/badge/tests-56%2F56%20ALL--GREEN-success.svg)](#)
+[![Tests](https://img.shields.io/badge/tests-58%2F58%20ALL--GREEN-success.svg)](#)
 [![Self-Hosted](https://img.shields.io/badge/self--hosted-100%25%20pure%20.t-orange.svg)](#)
 
 **English** | [Tiếng Việt](README.vi.md)
 
-[Quick Start](#quick-start) • [Benchmarks](#benchmarks) • [Installation and Building](#installation-and-building) • [Showcase](#showcase) • [Architecture](#architecture) • [Examples](#examples) • [Contributing](CONTRIBUTING.md) • [License](#license)
+[Quick Start](#quick-start) • [Specification](SPEC.md) • [Stdlib API](docs/STDLIB.md) • [Benchmarks](#benchmarks) • [Examples](#examples) • [Tooling](#developer-tooling) • [Contributing](CONTRIBUTING.md) • [License](#license)
 
 </div>
 
@@ -82,7 +82,17 @@ To reproduce these results locally:
 ./trun bench/bench.t
 ```
 
-Additional native/AOT comparison scripts are available in [`bench/`](bench/) (such as [`bench/rust_vs_t.t`](bench/rust_vs_t.t) and [`bench/ai_vs_ag.t`](bench/ai_vs_ag.t)).
+Additional native/AOT comparison scripts are available in [`bench/`](bench/). Running [`bench/rust_vs_t.t`](bench/rust_vs_t.t) against a **Native C `-O2`** baseline on the same Intel Core i5-1135G7:
+
+| Systems / Native Benchmark | T v7.4 | Native C `-O2` | Speedup |
+|---|---:|---:|---:|
+| Matrix Multiplication (192×192 × 20) | **41.1 ms** | 80.7 ms | **1.96x** |
+| `#[repr(C)]` Struct Simulation (100k × 200) | **16.0 ms** | 18.5 ms | **1.16x** |
+| Collatz AOT Single-Core (300k × 5) | **433.6 ms** | 384.2 ms | **0.89x** |
+| Collatz 4-Thread Pool vs 1-Core Base | **139.6 ms** | 384.2 ms | **2.75x** |
+| Unboxed Sort 500k `i64` (LSD Radix vs `qsort`) | **13.7 ms** | 72.5 ms | **5.28x** |
+| Fused Map-Filter-Sum (1M `i64` × 20) | **16.3 ms** | 17.7 ms | **1.08x** |
+| Fibonacci `IntMap` 500k Lookups | **2.0 ms** | — | 0 boxing overhead |
 
 ---
 
@@ -141,7 +151,7 @@ To run the complete test suite:
 ./trun tools/run_all.t
 ```
 
-All 56 subsystem test suites must report `[PASS]` and conclude with an `ALL-GREEN` status.
+All 58 subsystem and negative test suites must report `[PASS]` and conclude with an `ALL-GREEN` status.
 
 ---
 
@@ -166,6 +176,11 @@ The [`examples/`](examples/) directory contains complete, runnable programs demo
 - [`data_pipeline.t`](examples/data_pipeline.t): A data processing pipeline performing CSV parsing, regex filtering, statistical aggregation, and JSON export.
 - [`raytracer_ascii.t`](examples/raytracer_ascii.t): A 3D raytracer rendering a shaded sphere in ASCII art to the terminal.
 - [`llm_inference.t`](examples/llm_inference.t): Autoregressive Transformer inference featuring RMSNorm, RoPE, KV-Cache, GQA, and SwiGLU.
+- [`particle_sim_cstruct.t`](examples/particle_sim_cstruct.t): Zero-copy `#[repr(C)]` 50,000-particle physics simulation using SIMD `axpy_f64`.
+- [`parallel_compute.t`](examples/parallel_compute.t): Native 4-thread pool, unboxed `VecI64` LSD Radix Sort, fused iterators, and Fibonacci `IntMap`.
+- [`systems_result_pipeline.t`](examples/systems_result_pipeline.t): Safe systems data pipeline with `Result<T, E>`, `Option<T>`, postfix `?`, and `except as e`.
+- [`aot_native_accel.t`](examples/aot_native_accel.t): Hot AOT compilation to native C99 compared live against VM + JIT.
+- [`signal_fft_tensor.t`](examples/signal_fft_tensor.t): Discrete Fourier Transform spectrum analysis via native multi-dimensional tensors and `@` matmul.
 
 To run any example:
 
@@ -185,8 +200,13 @@ The repository ships with an integrated development toolchain written in T:
 - **Interactive Debugger** (`trun -d app.tb`): A step-level debugger supporting breakpoints, stack inspection, and disassembly display.
 - **Static Type & Borrow Checker** (`tools/tcheck.t`): An analyzer checking type annotations and enforcing lifetime invariants.
 - **Code Formatter** (`tools/ffmt.t`): An idempotent source formatter enforcing canonical 4-space indentation.
-- **Language Server** (`tools/tlsp.t`): An LSP implementation providing diagnostics, autocomplete, definition lookup, and symbol renaming.
-- **Package Manager** (`tools/tpkg.t`): A dependency manager supporting project initialization, packaging, and testing.
+- **Static Linter** (`tools/tlint.t`): Checks syntax, indentation, trailing whitespace, unreachable code, and shadowed builtins (`--check`, `--fix`, `--json`).
+- **API Doc Generator** (`tools/tdoc.t`): Extracts doc-comments and signatures into Markdown (generates [`docs/STDLIB.md`](docs/STDLIB.md)).
+- **Statistical Benchmark Runner** (`tools/tbench.t`): Micro-benchmark harness with warmup, median/p95 stats, and JSON baseline regression detection.
+- **Differential Fuzzer** (`tools/tfuzz.t`): Generates random valid T programs and verifies byte-for-byte parity between VM + JIT and the self-hosted evaluator.
+- **Execution Profiler** (`tools/tprof.t`): Measures compile time, bytecode size, and cold/warm run timings (`--json`).
+- **Language Server** (`tools/tlsp.t`): An LSP implementation providing diagnostics, autocomplete, definition lookup, hover docs, and symbol renaming.
+- **Package Manager** (`tools/tpkg.t`): A dependency manager supporting project initialization, packaging, SHA-256 lockfiles (`lock` / `verify`), and testing.
 - **VS Code Extension** (`editors/vscode/`): Syntax highlighting and LSP integration for Visual Studio Code.
 
 ---
